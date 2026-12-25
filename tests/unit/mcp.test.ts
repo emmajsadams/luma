@@ -50,7 +50,7 @@ test("another owner cannot read, change or link an item", async () => {
 test("task lifecycle: filters, null clears, batches are atomic", async () => {
   const c = await connect();
   const [rent, plan] = await c.ok("create_tasks", { tasks: [{ title: "Pay rent", dueDate: "2026-03-08", project: "Home" }, { title: "Plan trip", dueDate: "2026-03-12" }] });
-  expect((await c.ok("get_overview")).overdue).toMatchObject([{ title: "Pay rent" }]);
+  expect((await c.ok("get_overview")).overdue).toMatchObject({ total: 1, tasks: [{ title: "Pay rent" }] });
   expect(await c.fails("update_tasks", { updates: [{ id: rent.id, dueDate: "2026-03-13" }, { id: "nope", dueDate: "2026-03-13" }] })).toContain('"nope"');
   expect((await c.ok("find_tasks", { project: "home" })).tasks).toMatchObject([{ dueDate: "2026-03-08" }]);
   await c.ok("update_tasks", { updates: [{ id: rent.id, status: "done" }, { id: plan.id, dueDate: null }] });
@@ -117,4 +117,12 @@ test("a note search lists titles that word matching may have missed", async () =
   await c.ok("create_note", { title: "Home wifi", body: "x" });
   await c.ok("create_note", { title: "Guest network", body: "y" });
   expect(await c.ok("find_notes", { text: "wifi" })).toMatchObject({ notes: [{ title: "Home wifi" }], otherNotes: [{ title: "Guest network" }] });
+});
+test("the overview gives the true overdue total, most urgent first", async () => {
+  const c = await connect();
+  await c.ok("create_tasks", { tasks: [...Array.from({ length: 30 }, (_, i) => ({ title: `Old ${i}`, dueDate: "2026-01-01" })), { title: "Urgent", dueDate: "2026-03-09", priority: 1 }] });
+  const { overdue } = await c.ok("get_overview");
+  expect(overdue.total).toBe(31);
+  expect(overdue.tasks).toHaveLength(25);
+  expect(overdue.tasks[0].title).toBe("Urgent");
 });

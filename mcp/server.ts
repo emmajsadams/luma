@@ -55,7 +55,7 @@ export function createServer({ backend, today, actor, onCall }: Options) {
     }, handler as never);
   }
 
-  tool("get_overview", "read", "Today's date, overdue and due-today tasks, projects, note folders, recent notes and open handoffs.", {},
+  tool("get_overview", "read", "Today's date, overdue and due-today tasks (totals plus the 25 most urgent; use find_tasks for the rest or for details), projects, note folders, recent notes and open handoffs.", {},
     async (_args, db) => ({ today: today(), ...(await db.query(api.workspace.overview, { today: today() })) }));
 
   tool("find_tasks", "read", "Find tasks by text and/or filters. Returns open tasks unless status says otherwise, soonest due first.", {
