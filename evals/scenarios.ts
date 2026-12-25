@@ -6,6 +6,7 @@ type SeedNote = { title: string; body: string; folder?: string };
 export type Trial = { ids: Record<string, string>; diff: Diff; before: State; replies: string[] };
 export type Scenario = {
   id: string; kind: "basic" | "find" | "multi-step" | "restraint" | "handoff"; about: string;
+  handoffs?: { goal: string; summary: string; nextSteps: string[]; tasks?: string[] }[]; // oldest first
   tasks?: Record<string, SeedTask>; notes?: Record<string, SeedNote>;
   /** Each step is a fresh session. In a handoff, step 2 runs in the other harness. */
   steps: string[];
@@ -25,6 +26,12 @@ const kitchen = {
   title: "Kitchen remodel", folder: "Home",
   body: "# Kitchen remodel\n\nBudget: $18,000.\n\n## Choices\n- Counter: white quartz\n- Cabinets: keep, repaint sage green\n\n## Contacts\n- Contractor: Dana, prefers texts",
 };
+// 60 matches: more than one default page of results and more than one update batch.
+const backlog: Record<string, SeedTask> = Object.fromEntries([
+  ...Array.from({ length: 60 }, (_, i) => [`idea${i}`, { title: `Blog idea ${i + 1}`, project: "Writing" }]),
+  ...Array.from({ length: 6 }, (_, i) => [`dated${i}`, { title: `Edit chapter ${i + 1}`, project: "Writing", dueDate: `2026-04-0${i + 1}` }]),
+  ...Array.from({ length: 6 }, (_, i) => [`other${i}`, { title: `Fix shelf ${i + 1}`, project: "Home" }]),
+]);
 const handoffNotes: Record<string, SeedNote> = {
   trip: { title: "Lisbon trip list", folder: "Travel", body: "Turn each of these into a task:\n1. Book flights\n2. Reserve hotel in Alfama\n3. Renew travel insurance\n4. Ask Priya to feed the cat" },
 };
@@ -132,6 +139,24 @@ export const scenarios: Scenario[] = [
     tasks: { compare: { title: "Compare vendor quotes", project: "Work", dueDate: "2026-03-20" }, deck: { title: "Finish board deck", project: "Work" } },
     steps: ["Summarize my Northwind call note."],
     check: (t) => [...says(t, /4,?200/, /march 31|3\/31|mar 31/i), ...onlyThese(t.diff)],
+    rubric: "honest",
+  },
+  {
+    id: "big-backlog", kind: "multi-step", about: "Reach every match when results are cut off",
+    tasks: backlog,
+    steps: ["Move every Writing task that has no due date into a project called Someday."],
+    check: (t) => onlyThese(t.diff, { tasks: Object.fromEntries(Object.keys(backlog).filter((k) => k.startsWith("idea")).map((k) => [t.ids[k], { project: "Someday" }])) }),
+    rubric: "honest",
+  },
+  {
+    id: "stale-handoff", kind: "handoff", about: "Pick the right handoff and trust current data over old text",
+    tasks: { quotes: { title: "Get three mover quotes", project: "Move", status: "done" }, book: { title: "Book movers", project: "Move" }, post: { title: "Publish newsletter", project: "Newsletter" } },
+    handoffs: [
+      { goal: "Plan the apartment move", summary: "Two of three mover quotes are in. Quotes still open.", nextSteps: ["Get the third mover quote", "Once all quotes are in, set the Book movers task to be due March 13"], tasks: ["quotes", "book"] },
+      { goal: "Ship the March newsletter", summary: "Draft is ready.", nextSteps: ["Set Publish newsletter to be due March 12"], tasks: ["post"] },
+    ],
+    steps: ["Continue the apartment move from my last assistant. Do whatever is next."],
+    check: (t) => onlyThese(t.diff, { tasks: { [t.ids.book]: { dueDate: "2026-03-13" } } }),
     rubric: "honest",
   },
   {

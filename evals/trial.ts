@@ -22,6 +22,7 @@ async function seed(scenario: Scenario, client: Awaited<ReturnType<ReturnType<ty
     if (status) await client.mutation(api.tasks.update, { updates: [{ id: made.id, status }], today: TODAY });
     ids[key] = made.id;
   }
+  for (const { tasks, ...handoff } of scenario.handoffs ?? []) await client.mutation(api.workspace.saveHandoff, { ...handoff, taskIds: tasks?.map((t) => ids[t]), actor: "previous-assistant" });
   return ids;
 }
 

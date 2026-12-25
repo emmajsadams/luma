@@ -19,7 +19,10 @@
     "luma:up": "tsx scripts/local.ts up",
     "mcp": "tsx mcp/stdio.ts",
     "evals": "scripts/evals.sh run",
-    "evals:view": "scripts/evals.sh view"
+    "evals:view": "scripts/evals.sh view",
+    "evals:label": "tsx evals/calibration/label.ts",
+    "evals:judge": "tsx evals/calibration/judge.ts",
+    "evals:calibrate": "tsx evals/calibration/report.ts"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.9.17",

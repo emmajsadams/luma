@@ -68,10 +68,12 @@ export const getHandoff = query({ args: { id: v.optional(v.string()) }, handler:
   const id = args.id && ctx.db.normalizeId("handoffs", args.id);
   const handoff = args.id ? (id ? await ctx.db.get(id) : null) : open[0];
   if (args.id && handoff?.owner !== owner) fail(`Not found: no handoff with id "${args.id}"`);
-  if (!handoff) return { handoff: null, tasks: [], notes: [], otherOpen: [] };
+  if (!handoff) return { handoff: null, tasks: [], notes: [], otherOpen: [], currentState: null };
   const tasks = (await Promise.all(handoff.taskIds.map((t) => ctx.db.get(t)))).flatMap((t) => (t?.owner === owner ? [taskView(t)] : []));
   const notes = (await Promise.all(handoff.noteIds.map((n) => ctx.db.get(n)))).flatMap((n) => (n?.owner === owner ? [{ id: n._id, title: n.title, trashed: n.trashedAt !== undefined }] : []));
-  return { handoff: handoffView(handoff), tasks, notes, otherOpen: open.filter((h) => h._id !== handoff._id).map((h) => ({ id: h._id, goal: h.goal, from: h.from })) };
+  const done = tasks.filter((t) => t.status === "done").map((t) => `"${t.title}"`);
+  const currentState = `The handoff text is a snapshot from when it was saved. The linked tasks are live and take precedence.${done.length ? ` Already done: ${done.join(", ")}; skip any next step that covers these.` : ""}`;
+  return { currentState, handoff: handoffView(handoff), tasks, notes, otherOpen: open.filter((h) => h._id !== handoff._id).map((h) => ({ id: h._id, goal: h.goal, from: h.from })) };
 }});
 export const closeHandoff = mutation({ args: { id: v.string(), outcome: v.string(), actor: v.optional(v.string()) }, handler: async (ctx, args) => {
   const owner = await requireOwner(ctx);

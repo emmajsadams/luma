@@ -100,3 +100,15 @@ test("unknown fields are rejected instead of silently dropped", async () => {
   expect((await c.raw("find_tasks", { due: "2026-01-01" })).isError).toBe(true);
   expect((await c.raw("create_tasks", { tasks: [{ title: "x", owner: "victim" }] })).isError).toBe(true);
 });
+test("an empty filtered search says which projects and labels exist", async () => {
+  const c = await connect();
+  await c.ok("create_tasks", { tasks: [{ title: "Draft", project: "Writing" }] });
+  expect((await c.ok("find_tasks", { label: "Writing" })).hint).toContain("Projects in use: Writing");
+});
+test("a handoff flags linked tasks finished since it was written", async () => {
+  const c = await connect();
+  const [task] = await c.ok("create_tasks", { tasks: [{ title: "Get quotes" }] });
+  await c.ok("save_handoff", { goal: "Move", summary: "Quotes pending", nextSteps: ["Get quotes"], taskIds: [task.id] });
+  await c.ok("update_tasks", { updates: [{ id: task.id, status: "done" }] });
+  expect((await c.ok("get_handoff")).currentState).toContain('Already done: "Get quotes"');
+});

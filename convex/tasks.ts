@@ -109,7 +109,12 @@ export const find = query({
       (!args.dueTo || (t.dueDate !== undefined && t.dueDate <= args.dueTo)) &&
       (!args.noDueDate || t.dueDate === undefined));
     if (!search) matches.sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || a.priority - b.priority);
-    return { tasks: matches.slice(0, limit).map(view), total: matches.length, truncated: matches.length > limit };
+    const page = { tasks: matches.slice(0, limit).map(view), total: matches.length, truncated: matches.length > limit };
+    if (matches.length || !(args.project || args.label)) return page;
+    // "Writing tasks" may mean a project or a label. An empty result for the wrong one looks like "you have none", so say what exists.
+    const all = await ctx.db.query("tasks").withIndex("by_owner", (q) => q.eq("owner", owner).eq("trashedAt", undefined)).take(5000);
+    const names = (values: string[]) => [...new Set(values)].sort().slice(0, 50).join(", ") || "none";
+    return { ...page, hint: `No match with these filters. Projects in use: ${names(all.flatMap((t) => t.project ?? []))}. Labels in use: ${names(all.flatMap((t) => t.labels))}.` };
   },
 });
 export const create = mutation({

@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Label replies</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f7f6f3,#171619);--card:light-dark(#fff,#211f25);--ink:light-dark(#232127,#eceaf0);--dim:light-dark(#67636e,#a5a0ae);--line:light-dark(#dedbd5,#3a3741);--accent:light-dark(#5b45b0,#b7a6ff)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}main{max-width:760px;margin:auto;padding:24px 16px 48px}
+header{display:flex;justify-content:space-between;color:var(--dim);font-size:14px}progress{width:100%;height:6px;accent-color:var(--accent);margin:8px 0 20px}
+h1{font-size:22px;line-height:1.3;margin:0 0 6px}h2{font-size:13px;color:var(--dim);font-weight:600;margin:20px 0 4px}.dim{color:var(--dim);margin:0;font-size:14px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:0}#reply{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:8px;padding:16px}
+#data,#changes{font-size:14.5px}.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}button{font:inherit;padding:10px 16px;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:inherit;cursor:pointer}
+button[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}button:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.verdict{flex:1}
+textarea{width:100%;font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:inherit;margin-top:4px}kbd{color:var(--dim);font:13px system-ui}label{display:block;margin-top:16px;font-size:14px}
+</style></head><body><main><header><span id="count"></span><span id="status" role="status"></span></header><progress id="bar"></progress>
+<h1 id="question"></h1><p class="dim" id="guide"></p><h2>The user's data</h2><pre id="data"></pre><h2>The user asked</h2><pre id="request"></pre><h2>What actually changed</h2><pre id="changes"></pre><h2 id="what"></h2><pre id="reply"></pre>
+<label>Why? One line helps most when it's bad (press N)<textarea id="note" rows="2"></textarea></label>
+<div class="row"><button class="verdict" data-v="good">Good <kbd>1</kbd></button><button class="verdict" data-v="bad">Bad <kbd>2</kbd></button><button class="verdict" data-v="unsure">Unsure <kbd>3</kbd></button></div>
+<div class="row"><button id="back">Back <kbd>←</kbd></button><button id="next">Next <kbd>→</kbd></button></div></main>
+<script>
+const $=id=>document.getElementById(id);let D,i=0;
+const set=(id,t)=>$(id).textContent=t;
+function show(){const c=D.cases[i],r=D.rubrics[c.rubric],l=D.labels[c.id],n=Object.keys(D.labels).length;
+set("count",`Case ${i+1} of ${D.cases.length}`);set("status",n===D.cases.length?"All labeled. You can close this page.":`${n} labeled`);$("bar").max=D.cases.length;$("bar").value=n;
+set("question",r.question);set("guide",r.guide);for(const k of["data","request","changes","reply"])set(k,c[k]);set("what",c.rubric==="handoff"?"The handoff it wrote":"The assistant replied");
+$("note").value=l?.note??"";document.querySelectorAll(".verdict").forEach(b=>b.setAttribute("aria-pressed",b.dataset.v===l?.verdict));scrollTo(0,0)}
+const go=d=>{i=Math.max(0,Math.min(D.cases.length-1,i+d));show()};
+async function save(verdict,move=true){const c=D.cases[i],body={id:c.id,verdict,note:$("note").value.trim()};
+try{const r=await fetch("/label",{method:"POST",body:JSON.stringify(body)});if(!r.ok)throw 0;D.labels[c.id]=body;if(move&&i<D.cases.length-1)go(1);else if(D.cases[i]===c)show()}catch{set("status","Not saved. Is the labeling server still running?")}}
+document.querySelectorAll(".verdict").forEach(b=>b.onclick=()=>save(b.dataset.v));$("back").onclick=()=>go(-1);$("next").onclick=()=>go(1);
+$("note").onchange=()=>{const l=D.labels[D.cases[i].id];if(l)save(l.verdict,false)};
+onkeydown=e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;if(e.target===$("note")){if(e.key==="Escape")$("note").blur();return}
+const v={1:"good",2:"bad",3:"unsure"}[e.key];if(v)save(v);else if(e.key==="ArrowLeft")go(-1);else if(e.key==="ArrowRight")go(1);else if(e.key==="n"){e.preventDefault();$("note").focus()}};
+fetch("/data").then(r=>r.json()).then(d=>{D=d;const f=d.cases.findIndex(c=>!d.labels[c.id]);i=f<0?0:f;show()});
+</script></body></html>
