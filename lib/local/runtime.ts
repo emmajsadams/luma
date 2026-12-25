@@ -4,7 +4,8 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { exportJWK, exportPKCS8, generateKeyPair, importPKCS8, SignJWT } from "jose";
+import { exportJWK, exportPKCS8, generateKeyPair } from "jose";
+import { signOwner } from "../token";
 
 /** Local-only runtime: a loopback Convex backend plus a key pair that signs tokens for it. */
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -25,9 +26,7 @@ export function localUrl() {
 }
 export async function localToken(subject: string) {
   if (!existsSync(keyFile)) throw new Error("Missing local signing key. Run `pnpm luma:setup` in the luma repo.");
-  return new SignJWT({}).setProtectedHeader({ alg: "ES256", kid: "luma-local", typ: "JWT" })
-    .setIssuer("https://local.luma.invalid").setAudience("luma-local").setSubject(subject).setIssuedAt().setExpirationTime("1h")
-    .sign(await importPKCS8(readFileSync(keyFile, "utf8"), "ES256"));
+  return signOwner(readFileSync(keyFile, "utf8"), subject);
 }
 const up = async (url: string) => fetch(`${url}/version`, { signal: AbortSignal.timeout(1000) }).then((r) => r.ok, () => false);
 
@@ -53,6 +52,12 @@ export async function ensureBackend() {
   throw new Error(`Luma's local backend did not start. See ${join(dir, "backend.log")}`);
 }
 
+export async function newKey() {
+  const { privateKey, publicKey } = await generateKeyPair("ES256", { extractable: true });
+  const jwks = JSON.stringify({ keys: [{ ...(await exportJWK(publicKey)), kid: "luma", alg: "ES256", use: "sig" }] });
+  return { pem: await exportPKCS8(privateKey), jwks: `data:application/json;base64,${Buffer.from(jwks).toString("base64")}` };
+}
+
 export async function setup() {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   if (!existsSync(join(root, ".env.local"))) {
@@ -66,11 +71,11 @@ export async function setup() {
   writeFileSync(envFile, `CONVEX_SELF_HOSTED_URL=${url}\nCONVEX_SELF_HOSTED_ADMIN_KEY="${adminKey}"\n`, { mode: 0o600 });
   const push = (...args: string[]) => run(convexBin, [...args, "--env-file", envFile], { cwd: root, maxBuffer: 10_000_000 });
   if (!existsSync(keyFile)) {
-    const { privateKey, publicKey } = await generateKeyPair("ES256", { extractable: true });
-    const jwks = JSON.stringify({ keys: [{ ...(await exportJWK(publicKey)), kid: "luma-local", alg: "ES256", use: "sig" }] });
-    await push("env", "set", "CLERK_JWT_ISSUER_DOMAIN", "local");
-    await push("env", "set", "LUMA_LOCAL_JWKS", `data:application/json;base64,${Buffer.from(jwks).toString("base64")}`);
-    writeFileSync(keyFile, await exportPKCS8(privateKey), { mode: 0o600 }); // last, so a failed setup can be rerun
+    const { pem, jwks } = await newKey();
+    await push("env", "set", "CLERK_JWT_ISSUER_DOMAIN", "none");
+    await push("env", "set", "LUMA_JWKS", jwks);
+    await push("env", "set", "LUMA_SIGNING_KEY", Buffer.from(pem).toString("base64"));
+    writeFileSync(keyFile, pem, { mode: 0o600 }); // last, so a failed setup can be rerun
   }
   await push("dev", "--once", "--typecheck", "disable");
   return url;

@@ -72,4 +72,14 @@ export default defineSchema({
     itemId: v.string(),
     title: v.string(),
   }).index("by_owner", ["owner"]),
+
+  // One per connected client. Only a hash is stored, so a leaked database does not leak access.
+  accessTokens: defineTable({
+    hash: v.string(),
+    subject: v.string(),
+    name: v.string(),
+    timeZone: v.string(),
+    lastUsedAt: v.optional(v.number()),
+    revokedAt: v.optional(v.number()),
+  }).index("by_hash", ["hash"]),
 });

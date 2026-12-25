@@ -24,7 +24,13 @@ export const find = query({
       (n.trashedAt !== undefined) === (args.trashed ?? false) &&
       (!folder || n.folder?.toLowerCase() === folder || n.folder?.toLowerCase().startsWith(`${folder}/`)) &&
       (!args.tag || n.tags.some((t) => t.toLowerCase() === args.tag!.toLowerCase())));
-    return { notes: matches.slice(0, limit).map(summary), total: matches.length, truncated: matches.length > limit };
+    const page = { notes: matches.slice(0, limit).map(summary), total: matches.length, truncated: matches.length > limit };
+    if (!search || args.trashed) return page;
+    // Search matches words, not meaning: "wifi" misses a note titled "Guest network". Show what it may have missed.
+    const found = new Set(matches.map((n) => n._id));
+    const recent = await ctx.db.query("notes").withIndex("by_owner", (q) => q.eq("owner", owner).eq("trashedAt", undefined)).order("desc").take(200);
+    const others = recent.filter((n) => !found.has(n._id)).slice(0, 40).map((n) => ({ id: n._id, title: n.title }));
+    return others.length ? { ...page, hint: "Search matches exact words only. If no result above clearly answers the question, check these other recent notes.", otherNotes: others } : page;
   },
 });
 export const get = query({ args: { id: v.string() }, handler: async (ctx, { id }) => {

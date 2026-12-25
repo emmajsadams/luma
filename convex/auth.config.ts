@@ -1,9 +1,11 @@
 import type { AuthConfig } from "convex/server";
-// Exactly one provider. Convex rejects the deploy if a variable read here is unset, so this fails closed.
-// "local" trusts a key pair generated on this machine (scripts/local.ts); never use it on a cloud deployment.
-const issuer = process.env.CLERK_JWT_ISSUER_DOMAIN!;
+// Two issuers. Luma signs short-lived tokens for its own MCP server, with a key unique to each deployment.
+// Clerk signs in browsers; set CLERK_JWT_ISSUER_DOMAIN to "none" until it is configured.
+// Convex rejects a deploy if a variable read here is unset, so a missing key fails closed.
+const clerk = process.env.CLERK_JWT_ISSUER_DOMAIN!;
 export default {
-  providers: issuer === "local"
-    ? [{ type: "customJwt", issuer: "https://local.luma.invalid", applicationID: "luma-local", algorithm: "ES256", jwks: process.env.LUMA_LOCAL_JWKS! }]
-    : [{ domain: issuer, applicationID: "convex" }],
+  providers: [
+    { type: "customJwt" as const, issuer: "https://mcp.luma.invalid", applicationID: "luma-mcp", algorithm: "ES256" as const, jwks: process.env.LUMA_JWKS! },
+    ...(clerk === "none" ? [] : [{ domain: clerk, applicationID: "convex" }]),
+  ],
 } satisfies AuthConfig;
