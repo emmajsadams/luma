@@ -13,6 +13,10 @@ pnpm dev
 
 Open http://localhost:3000. No environment variables or services are required.
 
+## Use it from Claude Code, Codex and others
+
+`pnpm luma:setup` creates a local database that AI clients share over MCP: see [docs/mcp.md](docs/mcp.md). `pnpm evals` tests it across harnesses: see [docs/evals.md](docs/evals.md).
+
 ## Quality checks
 
 ```sh

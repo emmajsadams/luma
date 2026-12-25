@@ -1,0 +1,10 @@
+description: Luma across harnesses
+prompts: ["{{scenario}}"]
+providers:
+  - id: file://provider.ts
+    label: Claude Code (hands off to Codex)
+    config: { start: claude, finish: codex }
+  - id: file://provider.ts
+    label: Codex (hands off to Claude Code)
+    config: { start: codex, finish: claude }
+tests: file://tests.ts

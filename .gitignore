@@ -16,3 +16,8 @@ test-results/
 # Local logs and OS files
 *.log
 .DS_Store
+
+# Local signing key, backend log and eval output
+.luma/
+.convex/
+evals/results/

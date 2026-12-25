@@ -8,7 +8,10 @@
  * @module
  */
 
+import type * as model from "../model.js";
+import type * as notes from "../notes.js";
 import type * as tasks from "../tasks.js";
+import type * as workspace from "../workspace.js";
 
 import type {
   ApiFromModules,
@@ -17,7 +20,10 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  model: typeof model;
+  notes: typeof notes;
   tasks: typeof tasks;
+  workspace: typeof workspace;
 }>;
 
 /**
