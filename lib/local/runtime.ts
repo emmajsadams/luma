@@ -1,4 +1,4 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile, spawn, type SpawnOptions } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -30,21 +30,41 @@ export async function localToken(subject: string) {
 }
 const up = async (url: string) => fetch(`${url}/version`, { signal: AbortSignal.timeout(1000) }).then((r) => r.ok, () => false);
 
-/** Starts the backend if needed. It is detached, so it outlives the harness that started it and others share it. */
-export async function ensureBackend() {
-  const url = localUrl();
-  if (await up(url)) return url;
-  // Launched directly rather than through `convex dev`, which listens on every network interface.
+export const agentLabel = (name: "backend" | "backup") => `dev.luma.${name}`;
+export const agentFile = (name: "backend" | "backup") => join(homedir(), "Library/LaunchAgents", `${agentLabel(name)}.plist`);
+
+/** Launched directly rather than through `convex dev`, which listens on every network interface. */
+export function startBackend(options: SpawnOptions) {
   const state = join(root, ".convex/local/default");
   const config = JSON.parse(readFileSync(join(state, "config.json"), "utf8")) as { ports: { cloud: number; site: number }; backendVersion: string; deploymentName: string; instanceSecret: string };
   const binary = join(homedir(), ".cache/convex/binaries", config.backendVersion, "convex-local-backend");
   if (!existsSync(binary)) throw new Error("The Convex local backend is missing. Run `pnpm luma:setup`.");
-  const log = openSync(join(dir, "backend.log"), "a", 0o600);
-  spawn(binary, [
+  return spawn(binary, [
     "--interface", "127.0.0.1", "--port", String(config.ports.cloud), "--site-proxy-port", String(config.ports.site),
     "--instance-name", config.deploymentName, "--instance-secret", config.instanceSecret, "--disable-beacon",
     "--local-storage", join(state, "convex_local_storage"), join(state, "convex_local_backend.sqlite3"),
-  ], { cwd: state, detached: true, stdio: ["ignore", log, log] }).unref();
+  ], { cwd: state, ...options });
+}
+
+/** Runs the Convex CLI against the local backend, as its owner. */
+export async function admin(...args: string[]) {
+  const { adminKey } = JSON.parse(readFileSync(join(root, ".convex/local/default/config.json"), "utf8")) as { adminKey: string };
+  const envFile = join(dir, "deploy.env");
+  writeFileSync(envFile, `CONVEX_SELF_HOSTED_URL=${localUrl()}\nCONVEX_SELF_HOSTED_ADMIN_KEY="${adminKey}"\n`, { mode: 0o600 });
+  return (await run(convexBin, [...args, "--env-file", envFile], { cwd: root, maxBuffer: 10_000_000 })).stdout.trim();
+}
+
+/** Starts the backend if needed. It is detached, so it outlives the harness that started it and others share it. */
+export async function ensureBackend() {
+  const url = localUrl();
+  if (await up(url)) return url;
+  if (existsSync(agentFile("backend"))) {
+    // launchd owns the backend; a second copy would fight it for the port and the database.
+    await run("launchctl", ["kickstart", `gui/${process.getuid!()}/${agentLabel("backend")}`]).catch(() => {});
+  } else {
+    const log = openSync(join(dir, "backend.log"), "a", 0o600);
+    startBackend({ detached: true, stdio: ["ignore", log, log] }).unref();
+  }
   for (let i = 0; i < 60; i++) {
     await new Promise((done) => setTimeout(done, 500));
     if (await up(url)) return url;
@@ -65,18 +85,13 @@ export async function setup() {
     await convex("dev", "--once", "--typecheck", "disable", "--codegen", "disable").catch(() => {});
   }
   const url = await ensureBackend();
-  // Address the running backend directly; the CLI's anonymous mode insists on starting its own.
-  const { adminKey } = JSON.parse(readFileSync(join(root, ".convex/local/default/config.json"), "utf8")) as { adminKey: string };
-  const envFile = join(dir, "deploy.env");
-  writeFileSync(envFile, `CONVEX_SELF_HOSTED_URL=${url}\nCONVEX_SELF_HOSTED_ADMIN_KEY="${adminKey}"\n`, { mode: 0o600 });
-  const push = (...args: string[]) => run(convexBin, [...args, "--env-file", envFile], { cwd: root, maxBuffer: 10_000_000 });
   if (!existsSync(keyFile)) {
     const { pem, jwks } = await newKey();
-    await push("env", "set", "CLERK_JWT_ISSUER_DOMAIN", "none");
-    await push("env", "set", "LUMA_JWKS", jwks);
-    await push("env", "set", "LUMA_SIGNING_KEY", Buffer.from(pem).toString("base64"));
+    await admin("env", "set", "CLERK_JWT_ISSUER_DOMAIN", "none");
+    await admin("env", "set", "LUMA_JWKS", jwks);
+    await admin("env", "set", "LUMA_SIGNING_KEY", Buffer.from(pem).toString("base64"));
     writeFileSync(keyFile, pem, { mode: 0o600 }); // last, so a failed setup can be rerun
   }
-  await push("dev", "--once", "--typecheck", "disable");
+  await admin("dev", "--once", "--typecheck", "disable");
   return url;
 }
