@@ -22,7 +22,12 @@
     "evals:view": "scripts/evals.sh view",
     "evals:label": "tsx evals/calibration/label.ts",
     "evals:judge": "tsx evals/calibration/judge.ts",
-    "evals:calibrate": "tsx evals/calibration/report.ts"
+    "evals:calibrate": "tsx evals/calibration/report.ts",
+    "luma:install": "tsx scripts/local.ts install",
+    "luma:share": "tsx scripts/local.ts share",
+    "luma:backup": "tsx scripts/local.ts backup",
+    "luma:token": "tsx scripts/local.ts token",
+    "luma:import": "tsx scripts/import.ts"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.9.17",

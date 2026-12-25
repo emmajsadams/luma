@@ -112,3 +112,9 @@ test("a handoff flags linked tasks finished since it was written", async () => {
   await c.ok("update_tasks", { updates: [{ id: task.id, status: "done" }] });
   expect((await c.ok("get_handoff")).currentState).toContain('Already done: "Get quotes"');
 });
+test("a note search lists titles that word matching may have missed", async () => {
+  const c = await connect();
+  await c.ok("create_note", { title: "Home wifi", body: "x" });
+  await c.ok("create_note", { title: "Guest network", body: "y" });
+  expect(await c.ok("find_notes", { text: "wifi" })).toMatchObject({ notes: [{ title: "Home wifi" }], otherNotes: [{ title: "Guest network" }] });
+});

@@ -22,10 +22,35 @@ Say "hand this off" in one client, then "continue where I left off" in another. 
 
 Works: tasks with projects, labels, priorities, due dates, recurrence, subtasks and note links; Markdown notes with folders and tags; search; trash and restore; handoffs; a change history by client.
 
-Not yet: importing from Todoist or Notion, calendar, reminders, attachments, sharing, databases, sync between devices, and a web UI for notes. The web app cannot open this local database because it signs in through Clerk.
+Not yet: calendar, reminders, attachments, sharing, databases, and a web UI for notes. The web app cannot open this local database because it signs in through Clerk.
 
 ## Where data lives
 
-Everything is on this machine, in the ignored `.convex/` folder. **Deleting that folder deletes your data, and nothing backs it up for you.** The backend listens on 127.0.0.1 only. The MCP server signs short-lived tokens with `.luma/signing-key.pem`, and Convex checks ownership on every call. Anyone who can read your files can read your data.
+Everything is on this machine, in the ignored `.convex/` folder. **Deleting that folder deletes your data.** The backend listens on 127.0.0.1 only. The MCP server signs short-lived tokens with `.luma/signing-key.pem`, and Convex checks ownership on every call. Anyone who can read your files can read your data.
 
-`CLERK_JWT_ISSUER_DOMAIN=local` selects this local key instead of Clerk. Never set it on a cloud deployment.
+Each deployment has its own signing key (`LUMA_JWKS`, `LUMA_SIGNING_KEY`). `CLERK_JWT_ISSUER_DOMAIN=none` means browser sign-in is off.
+
+## Run it as a service (macOS)
+
+    pnpm luma:install     # start at login, restart if it stops, back up nightly at 3:30
+    pnpm luma:backup      # back up now
+
+Backups go to `~/Library/Application Support/Luma/backups`, and the newest 30 are kept. They are on the same disk, so they cover mistakes, not a dead drive; copy them elsewhere for that. To restore: `pnpm exec convex import --replace-all FILE.zip --env-file .luma/deploy.env`, which overwrites everything in Luma.
+
+## Reaching it from other machines
+
+    pnpm luma:share                  # tailnet only, HTTPS port 8447; /mcp is the only path exposed
+    pnpm luma:token create laptop    # prints the commands to run on that device
+    pnpm luma:token list
+    pnpm luma:token revoke laptop
+
+Each device gets its own token, only its hash is stored, and the name shows up in the change history. Every token has full access to your data. The Claude and ChatGPT phone apps cannot connect: their connectors run on servers outside your tailnet.
+
+To stop sharing: `tailscale serve --https=8447 off`.
+
+## Importing
+
+    pnpm luma:import todoist --token-file FILE --skip-project "Getting Started 👋"
+    pnpm luma:import notion EXPORT.zip     # Notion: Settings > Export all workspace content > Markdown & CSV
+
+Both preview first; add `--apply` to write. Running one again adds only new items and never overwrites edits made in Luma. Todoist sections become labels. Completed tasks, comments and attachments are not imported, and the preview says what was left out.

@@ -11,7 +11,7 @@ Provide these in the local ignored `.env.local` or your hosting environment secr
 - `NEXT_PUBLIC_CONVEX_URL`: intended Convex deployment URL. Public, not an admin credential.
 - `CONVEX_DEPLOYMENT`: CLI deployment selection, supplied by official Convex setup.
 
-On the matching Convex deployment configure `CLERK_JWT_ISSUER_DOMAIN` to that Clerk instance's Frontend API URL. Activate the Convex integration in Clerk (audience/application ID `convex`). Sync auth configuration and functions with `pnpm exec convex dev` for development. If the issuer is unset, Convex refuses the deploy. The value `local` is reserved for the machine-local key in docs/mcp.md; never use it on a cloud deployment. Missing Next-side configuration displays only Setup unavailable; it does not activate demo or localStorage persistence. Configuration presence is not proof that credentials or deployment are working.
+On the matching Convex deployment configure `CLERK_JWT_ISSUER_DOMAIN` to that Clerk instance's Frontend API URL. Activate the Convex integration in Clerk (audience/application ID `convex`). Sync auth configuration and functions with `pnpm exec convex dev` for development. If the issuer is unset, Convex refuses the deploy. Use `none` until Clerk is configured. `LUMA_JWKS` must also be set (docs/mcp.md). Missing Next-side configuration displays only Setup unavailable; it does not activate demo or localStorage persistence. Configuration presence is not proof that credentials or deployment are working.
 
 Official references consulted:
 - https://docs.convex.dev/auth/clerk
