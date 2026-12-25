@@ -17,7 +17,9 @@
     "test:e2e": "playwright test",
     "luma:setup": "tsx scripts/local.ts setup",
     "luma:up": "tsx scripts/local.ts up",
-    "mcp": "tsx mcp/stdio.ts"
+    "mcp": "tsx mcp/stdio.ts",
+    "evals": "scripts/evals.sh run",
+    "evals:view": "scripts/evals.sh view"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.9.17",
