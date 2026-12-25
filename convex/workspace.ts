@@ -16,7 +16,11 @@ export const overview = query({ args: { today: v.string() }, handler: async (ctx
   const tasks = (await ctx.db.query("tasks").withIndex("by_owner", (q) => q.eq("owner", owner).eq("trashedAt", undefined)).take(5000)).filter((t) => t.status !== "done");
   const notes = await ctx.db.query("notes").withIndex("by_owner", (q) => q.eq("owner", owner).eq("trashedAt", undefined)).order("desc").take(1000);
   const handoffs = await ctx.db.query("handoffs").withIndex("by_owner", (q) => q.eq("owner", owner).eq("status", "open")).order("desc").take(10);
-  const due = (test: (d: string) => boolean) => tasks.filter((t) => t.dueDate && test(t.dueDate)).map(taskView).slice(0, 25);
+  // A summary, so it stays small: most urgent first, with totals so a cut-off list never looks complete.
+  const due = (test: (d: string) => boolean) => {
+    const all = tasks.filter((t) => t.dueDate && test(t.dueDate)).sort((a, b) => a.priority - b.priority || a.dueDate!.localeCompare(b.dueDate!));
+    return { total: all.length, tasks: all.slice(0, 25).map((t) => ({ id: t._id, title: t.title, dueDate: t.dueDate!, priority: t.priority, project: t.project ?? null, repeats: t.recurrence !== undefined })) };
+  };
   const projects: Record<string, number> = {};
   for (const t of tasks) if (t.project) projects[t.project] = (projects[t.project] ?? 0) + 1;
   return {
