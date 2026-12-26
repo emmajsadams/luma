@@ -85,7 +85,7 @@ export function createServer({ backend, today, timeZone, actor, onCall }: Option
     }).strict()).min(1).max(50),
   }, (args, db) => db.mutation(api.tasks.update, { ...args, actor: client(), today: today() }));
 
-  tool("find_notes", "read", "Find notes by text, folder or tag. Returns previews; use get_note for the full text. "partial": true means the search stopped early, so a missing note may still exist: search again with more specific words.", {
+  tool("find_notes", "read", "Find notes by text, folder or tag. Returns previews; use get_note for the full text. partial: true means the search stopped early, so a missing note may still exist: search again with more specific words.", {
     text: z.string().optional(), folder: z.string().optional().describe("Includes subfolders"), tag: z.string().optional(), trashed: z.boolean().optional(), limit: z.number().int().min(1).max(100).optional().describe("Default 20"),
   }, (args, db) => db.query(api.notes.find, args));
 
