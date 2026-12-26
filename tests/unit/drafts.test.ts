@@ -17,7 +17,10 @@ const open = async (session: Storage) => {
   await page.drafts.recover("none"); // settles its name
   return { ...page, close: () => own.forEach((n) => held.delete(n)) };
 };
-beforeEach(() => { vi.unstubAllGlobals(); held = new Set(); vi.stubGlobal("localStorage", memory()); });
+/** Messages reach every other page at once. */
+let channels: Set<{ onmessage?: () => void }>;
+class Channel { onmessage?: () => void; constructor() { channels.add(this); } postMessage() { for (const c of channels) if (c !== this) c.onmessage?.(); } }
+beforeEach(() => { vi.unstubAllGlobals(); channels = new Set(); vi.stubGlobal("BroadcastChannel", Channel); held = new Set(); vi.stubGlobal("localStorage", memory()); });
 const accept = () => vi.fn(async () => ({ version: 2 }));
 
 test("unsaved text survives a reload and is sent from there", async () => {
@@ -58,11 +61,27 @@ test("a duplicated tab gets its own name", async () => {
   expect(Object.keys(localStorage)).toHaveLength(2);
 });
 test("signing out clears every tab's text", async () => {
-  (await open(memory())).drafts.set("n1", { base, title: "Draft", body: "Private" });
+  const first = await open(memory()), left = vi.fn();
+  first.drafts.set("n1", { base, title: "Draft", body: "Private" });
+  first.drafts.onEnd(left);
   const other = await open(memory());
   expect(other.drafts.any()).toBe(true);
   other.drafts.clear();
+  expect(left).toHaveBeenCalledOnce();
+  const call = accept();
+  first.drafts.set("n1", { base, title: "Draft", body: "Private!" }); // one last key press
+  await first.pushAll(call as never);
+  expect(call).not.toHaveBeenCalled();
   expect(Object.keys(localStorage)).toEqual([]);
+});
+test("text from a closed tab stays stored when there is no room to copy it", async () => {
+  const first = await open(memory());
+  first.drafts.set("n1", { base, title: "Draft", body: "Only copy" });
+  first.close();
+  const second = await open(memory()), room = vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("Full"); });
+  expect(await second.drafts.recover("n1")).toMatchObject({ body: "Only copy" });
+  expect(Object.keys(localStorage)).toHaveLength(1);
+  room.mockRestore();
 });
 test("a lost reply, or an untitled note filed elsewhere, is not a clash", async () => {
   const d = await open(memory());

@@ -30,6 +30,13 @@ const ready = () => (claimed ??= claim());
 const keyOf = (id: string) => `${PREFIX}${tab}:${id}`;
 function read(key: string): Stored | null { try { return JSON.parse(store("localStorage")?.getItem(key) ?? "null"); } catch { return null; } }
 
+/** Signing out in one tab discards the text in all of them. After that nothing more is kept here: the page is about to be left. */
+let ended = false;
+const enders = new Set<() => void>();
+const channel = typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel("luma:signed-out");
+if (channel) channel.onmessage = () => { end(); enders.forEach((run) => run()); };
+function end() { ended = true; mine.clear(); failed.clear(); for (const key of keys()) store("localStorage")!.removeItem(key); changed(); }
+
 let waiting: { id: string; title: string }[] = [];
 function changed() {
   const next = [...mine].filter(([id]) => failed.has(id) && !editing.has(id)).map(([id, d]) => ({ id, title: named(d.title) }));
@@ -49,11 +56,15 @@ async function orphans() {
 
 export const drafts = {
   get: (id: string): Draft | undefined => mine.get(id),
-  set(id: string, draft: Draft, sent = mine.get(id)?.sent) {
+  /** Says whether it is stored on this device, and not just in memory. */
+  set(id: string, draft: Draft, sent = mine.get(id)?.sent): boolean {
+    if (ended) return false;
+    let stored = false;
     const kept = { ...draft, sent };
     mine.set(id, kept);
-    try { store("localStorage")?.setItem(keyOf(id), JSON.stringify({ ...kept, at: Date.now() })); } catch { /* full or blocked: memory still has it */ }
+    try { store("localStorage")?.setItem(keyOf(id), JSON.stringify({ ...kept, at: Date.now() })); stored = !!store("localStorage"); } catch { /* full or blocked: memory still has it */ }
     changed();
+    return stored;
   },
   delete(id: string) { mine.delete(id); failed.delete(id); store("localStorage")?.removeItem(keyOf(id)); changed(); },
   /** Takes over text left for a note by an earlier page or a tab that is gone. One at a time: any other is offered once this one is settled. */
@@ -61,13 +72,15 @@ export const drafts = {
     await ready();
     if (!mine.has(id)) { const own = read(keyOf(id)); if (own) mine.set(id, own); }
     const left = (await orphans()).find((o) => o.id === id);
-    if (left && !mine.has(id)) { this.set(id, left.kept, left.kept.sent); store("localStorage")?.removeItem(left.key); }
+    if (left && !mine.has(id)) { if (this.set(id, left.kept, left.kept.sent)) store("localStorage")?.removeItem(left.key); }
     return this.get(id);
   },
   /** Any unsaved text in this browser, whichever tab it belongs to. */
   any: () => mine.size > 0 || keys().length > 0,
   here: () => mine.size > 0,
-  clear() { for (const id of [...mine.keys()]) this.delete(id); for (const key of keys()) store("localStorage")!.removeItem(key); },
+  /** Discards everything, in every tab. */
+  clear() { end(); channel?.postMessage("clear"); },
+  onEnd(run: () => void) { enders.add(run); return () => { enders.delete(run); }; },
   /** Drafts that failed to save and are not on screen. */
   waiting: () => waiting,
   watch(run: () => void) { watchers.add(run); return () => { watchers.delete(run); }; },

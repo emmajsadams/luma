@@ -139,6 +139,36 @@ test.describe("offline", () => {
     await expect(page.locator(".save-state")).toHaveText("Saved", { timeout: 12_000 });
     expect((await device.call<{ body: string }>("note", { id })).body).toBe("One. An hour of writing");
   });
+  test("signing out discards unsaved text in other tabs too", async ({ page, device, context }) => {
+    const { id } = await device.call<{ id: string }>("createNote", { title: "Diary", body: "One" });
+    const other = await context.newPage();
+    await other.route("**/api/luma", (route) => (route.request().postData()?.includes("updateNote") ? route.fulfill({ status: 502, contentType: "application/json", body: '{"error":"Down"}' }) : route.continue()));
+    await other.goto(`/notes?id=${id}`);
+    await other.getByRole("button", { name: "Edit" }).click();
+    await other.getByLabel("Note text").fill("One. Not for keeping");
+    await expect(other.locator(".save-state")).toHaveText("Not saved yet");
+    await page.goto("/settings");
+    page.on("dialog", (d) => void d.accept());
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(page).toHaveURL(/sign-in/);
+    await expect(other).toHaveURL(/sign-in/);
+    expect(await other.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("luma:unsaved")))).toEqual([]);
+  });
+  test("typing waits while a trashed note is saved as a new one", async ({ page, device }) => {
+    const { id } = await device.call<{ id: string }>("createNote", { title: "Plan", body: "One" });
+    await page.goto(`/notes?id=${id}`);
+    await page.getByRole("button", { name: "Edit" }).click();
+    await device.call("setTrashed", { type: "note", id, trashed: true });
+    await page.getByLabel("Note text").fill("One mine");
+    let go = () => {};
+    const held = new Promise<void>((done) => { go = done; });
+    await page.route("**/api/luma", async (route) => { if (route.request().postData()?.includes("createNote")) await held; await route.continue(); });
+    await page.getByRole("button", { name: "Save as a new note" }).click();
+    await expect(page.getByLabel("Note text")).not.toBeEditable();
+    go();
+    await expect(page).not.toHaveURL(new RegExp(id));
+    await expect(page.locator(".prose")).toHaveText("One mine");
+  });
   test("events load again by themselves after a failure", async ({ page, device }) => {
     await device.call("createEvents", { timeZone: "America/Los_Angeles", events: [{ title: "Matinee", start: `${today()}T14:00` }] });
     await page.route("**/api/luma", (route) => (route.request().postData()?.includes('"events"') ? route.fulfill({ status: 502, contentType: "application/json", body: '{"error":"Down"}' }) : route.continue()));

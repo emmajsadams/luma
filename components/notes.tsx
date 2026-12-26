@@ -124,9 +124,12 @@ function NoteEditor({ id, onClose }: { id: string; onClose: () => void }) {
     return () => document.removeEventListener("visibilitychange", hiding);
   }, [save]);
 
+  const [moving, setMoving] = useState(false); // typing waits meanwhile, or it would be lost with the old note
   async function saveAsNew() {
     let made: { id: string } | undefined;
-    if (!(await attempt(async () => { made = await call("createNote", { title: title.trim() || "Untitled", body, requestId: crypto.randomUUID() }); }))) return;
+    setMoving(true);
+    const { title, body } = state.current;
+    if (!(await attempt(async () => { made = await call("createNote", { title: title.trim() || "Untitled", body, requestId: crypto.randomUUID() }); }))) return setMoving(false);
     drafts.delete(id);
     router.replace(`/notes?id=${made!.id}`);
   }
@@ -150,10 +153,10 @@ function NoteEditor({ id, onClose }: { id: string; onClose: () => void }) {
       <button onClick={() => { drafts.delete(id); show(theirs); setStatus("saved"); }}>Use the other version</button>
       <button className="primary" onClick={() => { state.current.base = theirs; state.current.blocked = false; drafts.set(id, { base: theirs, title: state.current.title, body: state.current.body }); setTheirs(null); void save(); }}>Replace it with mine</button></div>}
     {gone && <div className="clash" role="alert"><p>This note was moved to trash somewhere else. Your latest text isn’t saved.</p>
-      <button className="danger" onClick={() => { drafts.delete(id); onClose(); }}>Discard my text</button>
-      <button className="primary" onClick={() => void saveAsNew()}>Save as a new note</button></div>}
-    {!writing ? <h1 className="note-title">{title}</h1> : <input className="note-title" aria-label="Note title" value={title} maxLength={500} autoFocus={isNew} onFocus={(e) => { if (isNew && title === "Untitled") e.target.select(); }} onChange={(e) => type({ title: e.target.value })} />}
-    {writing ? <textarea aria-label="Note text" value={body} placeholder="Write in Markdown…" onChange={(e) => type({ body: e.target.value })} />
+      <button className="danger" disabled={moving} onClick={() => { drafts.delete(id); onClose(); }}>Discard my text</button>
+      <button className="primary" disabled={moving} onClick={() => void saveAsNew()}>Save as a new note</button></div>}
+    {!writing ? <h1 className="note-title">{title}</h1> : <input className="note-title" aria-label="Note title" readOnly={moving} value={title} maxLength={500} autoFocus={isNew} onFocus={(e) => { if (isNew && title === "Untitled") e.target.select(); }} onChange={(e) => type({ title: e.target.value })} />}
+    {writing ? <textarea aria-label="Note text" readOnly={moving} value={body} placeholder="Write in Markdown…" onChange={(e) => type({ body: e.target.value })} />
       : <div className="prose">{body.trim() ? <Markdown remarkPlugins={[remarkGfm]} components={{
           a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>,
           input: ({ checked }) => <input type="checkbox" checked={!!checked} disabled readOnly aria-label={checked ? "Done" : "Not done"} />,

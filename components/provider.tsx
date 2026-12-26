@@ -93,9 +93,10 @@ export function LumaProvider({ children }: { children: ReactNode }) {
     const send = () => void pushAll(call);
     const warn = (e: BeforeUnloadEvent) => { if (!leaving && drafts.here()) { send(); e.preventDefault(); } };
     send();
+    const stop = drafts.onEnd(() => { leaving = true; location.assign("/sign-in"); });
     const timer = setInterval(send, 8000);
     window.addEventListener("online", send); window.addEventListener("beforeunload", warn);
-    return () => { clearInterval(timer); window.removeEventListener("online", send); window.removeEventListener("beforeunload", warn); };
+    return () => { stop(); clearInterval(timer); window.removeEventListener("online", send); window.removeEventListener("beforeunload", warn); };
   }, [call]);
 
   const dialog = useTopDialog();
