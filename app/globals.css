@@ -97,6 +97,7 @@ main:focus { outline: none; }
 .quick > svg { color: var(--accent); }
 .quick input { padding: 0; border: 0; background: none; outline: none; }
 .quick-read { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 4px 14px; padding-bottom: 7px; font-size: 13.5px; color: var(--accent); }
+.quick-read .quick-title { color: var(--ink); font-weight: 500; }
 .quick-read span, .meta span { display: inline-flex; align-items: center; gap: 4px; }
 .p1 { color: var(--late); } .p2 { color: var(--high); } .p3 { color: var(--mid); }
 .group { margin-bottom: 26px; }
@@ -223,6 +224,7 @@ main:focus { outline: none; }
 .form footer { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; }
 .found { margin-top: 10px; } .found li { display: flex; align-items: center; gap: 11px; padding: 10px 12px; border-radius: 10px; cursor: pointer; } .found li[aria-selected="true"] { background: var(--wash); } .found li span { flex: 1; overflow-wrap: anywhere; } .found small { color: var(--soft); }
 .toasts { position: fixed; inset: auto 0 22px; z-index: 50; display: grid; justify-items: center; gap: 8px; pointer-events: none; padding: 0 14px; }
+.dialog .toasts { inset: 14px 0 auto !important; } /* clear of the Save button */
 .toast { display: flex; align-items: center; gap: 14px; max-width: 560px; padding: 11px 17px; border-radius: 12px; background: light-dark(#211e38, #eeecfa); color: light-dark(#ffffff, #17142e); box-shadow: var(--shadow); pointer-events: auto; animation: rise 0.18s ease-out; }
 .toast span { overflow-wrap: anywhere; } .toast.bad { background: light-dark(#97183d, #ffb3c7); }
 .toast button { min-height: 30px; padding: 0 4px; border: 0; background: none; font-weight: 700; text-decoration: underline; }

@@ -83,6 +83,19 @@ export default defineSchema({
     .index("by_request", ["owner", "requestKey"])
     .searchIndex("search", { searchField: "searchText", filterFields: ["owner", "trashedAt"] }),
 
+  // What lists show of each note. Reading whole notes for a list would hit Convex's per-query size limit after a few long ones.
+  noteCards: defineTable({
+    owner: v.string(),
+    noteId: v.id("notes"),
+    title: v.string(),
+    folder: v.optional(v.string()),
+    tags: v.array(v.string()),
+    preview: v.string(),
+    trashedAt: v.optional(v.number()),
+    updatedAt: v.number(),
+    version: v.number(),
+  }).index("by_owner", ["owner", "trashedAt", "updatedAt"]).index("by_note", ["noteId"]),
+
   handoffs: defineTable({
     owner: v.string(),
     goal: v.string(),

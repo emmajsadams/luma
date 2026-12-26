@@ -37,7 +37,7 @@ const mcp = httpAction(async (ctx, request) => {
   return transport.handleRequest(new Request(request.url, { method: "POST", headers: request.headers, body }));
 });
 
-const queries = { snapshot: api.web.snapshot, note: api.notes.get, notes: api.notes.find, events: api.events.find, feeds: api.feeds.list };
+const queries = { snapshot: api.web.snapshot, note: api.notes.get, notes: api.notes.find, events: api.events.find, event: api.events.get, feeds: api.feeds.list };
 const mutations = {
   createTasks: api.tasks.create, updateTasks: api.tasks.update, createNote: api.notes.create, updateNote: api.notes.update,
   createEvents: api.events.create, updateEvents: api.events.update, setTrashed: api.workspace.setTrashed, createFeed: api.feeds.create, revokeFeed: api.feeds.revoke,

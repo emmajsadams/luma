@@ -2,6 +2,7 @@
 import { Check, Copy, LogOut, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { BRAND } from "../lib/brand";
+import { drafts } from "../lib/drafts";
 import { useLuma } from "./provider";
 
 type Feed = { id: string; name: string; includeTasks: boolean; createdAt: number; lastUsedAt: number | null };
@@ -29,10 +30,10 @@ export function CalendarLinks() {
       <div className="copy"><input readOnly value={link} aria-label="Calendar link" onFocus={(e) => e.target.select()} /><button className="primary" onClick={() => navigator.clipboard.writeText(link).then(() => setCopied(true), () => {})}>{copied ? <Check size={16} /> : <Copy size={16} />}{copied ? "Copied" : "Copy"}</button></div>
       {local && <p className="hint bad">This link only works on this Mac. For your phone, open {BRAND} at its Tailscale address and make the link there.</p>}
       <ol>
-        <li><strong>On a Mac:</strong> in Calendar, choose File, then New Calendar Subscription, and paste the link. Set Auto-refresh to every 15 minutes.</li>
+        <li><strong>On a Mac:</strong> in Calendar, choose File, then New Calendar Subscription, and paste the link. Set Location to On My Mac and Auto-refresh to every 15 minutes.</li>
         <li><strong>On an iPhone:</strong> in Calendar, tap Calendars, Add Calendar, then Add Subscription Calendar, and paste the link.</li>
       </ol>
-      <p className="hint">Each device needs Tailscale on to update. Anyone who has the link and can reach your tailnet can read this calendar, but can’t change it.</p>
+      <p className="hint">Don’t store it in iCloud: Apple’s servers can’t reach your tailnet, so it would never update. Each device needs Tailscale on to update. Anyone who has the link and can reach your tailnet can read this calendar, but can’t change it.</p>
     </> : <>
       <p>Make a private link that Apple Calendar can follow. Changes made here show up there; Apple Calendar can’t edit them.</p>
       <label className="switch"><input type="checkbox" checked={tasks} onChange={(e) => setTasks(e.target.checked)} />Also show tasks on the day they’re due</label>
@@ -59,6 +60,6 @@ export function SettingsPage() {
     <section className="card"><h2>Appearance</h2><div className="segmented" role="group" aria-label="Appearance">{[["auto", "Match device"], ["light", "Light"], ["dark", "Dark"]].map(([value, label]) => <button key={value} aria-pressed={theme === value} onClick={() => chooseTheme(value)}>{label}</button>)}</div></section>
     <section className="card"><h2>Apple Calendar</h2><CalendarLinks /></section>
     <section className="card"><h2>This browser</h2><p>Signing out removes this browser’s access. To cancel its token for good, run <code>pnpm luma:token revoke</code> on the Mac that runs {BRAND}.</p>
-      <button onClick={() => void attempt(async () => { const r = await fetch("/api/session", { method: "DELETE", headers: { "content-type": "application/json" } }); if (!r.ok) throw new Error("Couldn’t sign out."); location.assign("/sign-in"); })}><LogOut size={16} />Sign out</button></section>
+      <button onClick={() => void attempt(async () => { if (drafts.all().length && !confirm("Some note text isn’t saved yet. Sign out and discard it?")) return; const r = await fetch("/api/session", { method: "DELETE", headers: { "content-type": "application/json" } }); if (!r.ok) throw new Error("Couldn’t sign out."); drafts.clear(); location.assign("/sign-in"); })}><LogOut size={16} />Sign out</button></section>
   </>;
 }

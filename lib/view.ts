@@ -1,4 +1,4 @@
-import { addDays, daysBetween, toInstant } from "./calendar";
+import { addDays, daysBetween, instants } from "./calendar";
 
 export type Recurrence = { every: number; unit: "day" | "weekday" | "week" | "month" | "year"; until?: string };
 export type Task = { id: string; title: string; description: string; status: "todo" | "in_progress" | "done"; priority: number; dueDate: string | null; remindAt: string | null; recurrence: Recurrence | null; project: string | null; labels: string[]; parentId: string | null; version: number };
@@ -36,7 +36,8 @@ export type Shown = Event & { from: string; to: string };
 /** Adds the event's times as they are on this device's clock. */
 export function onThisClock(e: Event, here = zone()): Shown {
   if (e.allDay || e.timeZone === here) return { ...e, from: e.start, to: e.end };
-  return { ...e, from: localStamp(toInstant(e.start, e.timeZone)), to: localStamp(toInstant(e.end, e.timeZone)) };
+  const { start, end } = instants(e, e.timeZone);
+  return { ...e, from: localStamp(start), to: localStamp(end) };
 }
 /** An event ending exactly at midnight does not occupy the next day. */
 export const onDay = (e: Shown, day: string) => e.from.slice(0, 10) <= day && (e.allDay ? e.to >= day : e.to > `${day}T00:00`);

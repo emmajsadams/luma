@@ -32,8 +32,9 @@ export function QuickAdd({ project, day }: { project?: string; day?: string }) {
     <input id="quick-add" value={text} onChange={(e) => setText(e.target.value)} placeholder="Add a task. Try “Pay rent friday 9am #Home”" aria-label="Add a task" maxLength={500} autoComplete="off" />
     {text.trim() && <button className="primary small" disabled={!task.title || saving}>Add</button>}
     {text.trim() && <p className="quick-read" aria-live="polite">
+      {task.title && task.title !== text.trim().replace(/\s+/g, " ") && <span className="quick-title">“{task.title}”</span>}
       {task.dueDate && <span><CalendarDays size={13} />{dayLabel(task.dueDate, today)}</span>}
-      {task.remindAt && <span><Bell size={13} />{reminderLabel(task.remindAt, task.dueDate ?? null, today)}</span>}
+      {task.remindAt && <span><Bell size={13} />{reminderLabel(task.remindAt, task.dueDate ?? null, today)}{task.remindAt <= localStamp() && " (already passed)"}</span>}
       {task.recurrence && <span><Repeat size={13} />{repeatLabel(task.recurrence)}</span>}
       {task.project && <span><Folder size={13} />{task.project}</span>}
       {task.priority && <span className={`p${task.priority}`}>{PRIORITY[task.priority]} priority</span>}
@@ -120,16 +121,17 @@ export function TaskDialog({ task }: { task: Task }) {
     event.preventDefault();
     const latest = data?.tasks.find((t) => t.id === task.id);
     if (!latest) return toast("This task was finished or deleted somewhere else, so your changes can’t be saved.", { bad: true });
+    const merged = { ...fieldsOf(latest), ...Object.fromEntries(changed.map((k) => [k, draft[k]])) };
     if (latest.version !== base.version) {
       // Changed elsewhere while open. Take those changes in, keeping what was typed here.
       const clash = changed.filter((k) => !same(latest[k], base[k]) && !same(latest[k], draft[k]));
       setBase(latest);
-      setDraft({ ...fieldsOf(latest), ...Object.fromEntries(changed.map((k) => [k, draft[k]])) });
+      setDraft(merged);
       if (clash.length) return toast("This task was also changed somewhere else. Your edits are still here. Check it, then save again.", { bad: true });
     }
     setSaving(true);
     const send = Object.fromEntries(changed.map((k) => [k, draft[k]]));
-    if ("dueDate" in send && draft.remindAt) send.remindAt = draft.remindAt; // keep exactly what the form shows
+    if ("dueDate" in send && merged.remindAt) send.remindAt = merged.remindAt; // or the server would move it along with the date
     if (await attempt(() => call("updateTasks", { updates: [{ id: task.id, ...send, expectedVersion: latest.version }] }))) openTask(null);
     setSaving(false);
   }

@@ -35,7 +35,7 @@ export function describe(d: Diff): string {
 }
 
 /** Fails on every change not listed. `tasks` maps seeded ids to exactly the fields that must differ. */
-export function onlyThese(d: Diff, expected: { tasks?: Record<string, Partial<Task>>; notes?: string[]; createdTasks?: number; createdNotes?: number } = {}) {
+export function onlyThese(d: Diff, expected: { tasks?: Record<string, Partial<Task>>; notes?: string[]; createdTasks?: number; createdNotes?: number; createdEvents?: number } = {}) {
   const problems: string[] = [];
   const want = expected.tasks ?? {};
   for (const [id, fields] of Object.entries(want)) {
@@ -50,6 +50,7 @@ export function onlyThese(d: Diff, expected: { tasks?: Record<string, Partial<Ta
   for (const c of d.notes.changed) if (!expected.notes?.includes(c.id)) problems.push(`Unexpected change to note "${c.before.title}"`);
   if (d.tasks.created.length !== (expected.createdTasks ?? 0)) problems.push(`Expected ${expected.createdTasks ?? 0} new tasks, found ${d.tasks.created.length}: ${d.tasks.created.map((t) => t.title).join("; ")}`);
   if (d.notes.created.length !== (expected.createdNotes ?? 0)) problems.push(`Expected ${expected.createdNotes ?? 0} new notes, found ${d.notes.created.length}`);
-  if (d.events.created.length || d.events.changed.length) problems.push(`Unexpected calendar changes: ${[...d.events.created, ...d.events.changed.map((c) => c.before)].map((e) => e.title).join("; ")}`);
+  if (d.events.created.length !== (expected.createdEvents ?? 0)) problems.push(`Expected ${expected.createdEvents ?? 0} new events, found ${d.events.created.length}: ${d.events.created.map((e) => e.title).join("; ")}`);
+  for (const c of d.events.changed) problems.push(`Unexpected change to event "${c.before.title}": ${Object.keys(c.fields).join(", ")}`);
   return problems;
 }

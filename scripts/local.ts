@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } fr
 import { homedir } from "node:os";
 import { join } from "node:path";
 import qr from "qrcode-terminal";
-import { admin, agentFile, agentLabel, ensureBackend, localSite, root, setup, startBackend, startWeb, WEB_PORT, type Agent } from "../lib/local/runtime";
+import { admin, agentFile, agentLabel, buildWeb, ensureBackend, localSite, root, setup, startBackend, startWeb, WEB_PORT, type Agent } from "../lib/local/runtime";
 import { isOurs, pairingLink, sha256, signInLink } from "../lib/token";
 
 const PORT = 8447;
@@ -19,6 +19,16 @@ function tailnetOrigin() {
 /** A second checkout runs a test database on other ports; it must not take over the services or the shared address. */
 function mainCheckoutOnly() {
   if (localSite() !== "http://127.0.0.1:3211") throw new Error(`This checkout uses a test database (${localSite()}). Run this from the main one.`);
+}
+/** What Tailscale serves on Luma's port. */
+function shared() {
+  const serve = JSON.parse(sh("tailscale", "serve", "status", "--json")) as { Web?: Record<string, { Handlers: Record<string, { Proxy?: string }> }> };
+  return Object.entries(serve.Web ?? {}).find(([host]) => host.endsWith(`:${PORT}`))?.[1].Handlers;
+}
+/** Where a browser should sign in: the shared address if there is one, otherwise only this Mac. */
+function webOrigin() {
+  try { if (shared()?.["/"]?.Proxy?.startsWith(`http://127.0.0.1:${WEB_PORT}`)) return tailnetOrigin(); } catch { /* no Tailscale */ }
+  return `http://127.0.0.1:${WEB_PORT}`;
 }
 async function backup() {
   await ensureBackend();
@@ -65,8 +75,7 @@ else if (command === "serve" || command === "web") {
 } else if (command === "backup") console.log(`Backed up to ${await backup()}`);
 else if (command === "install") {
   mainCheckoutOnly();
-  // Built first, so a failed build leaves the running services alone.
-  execFileSync(join(root, "node_modules/.bin/next"), ["build"], { cwd: root, stdio: "inherit" });
+  await buildWeb(); // first, so a failed build leaves the running services alone
   try { sh("pkill", "-f", `convex-local-backend .*${root}/`); } catch { /* none running */ }
   installAgent("backend", "serve", "<key>RunAtLoad</key><true/><key>KeepAlive</key><true/>");
   installAgent("backup", "backup", "<key>StartCalendarInterval</key><dict><key>Hour</key><integer>3</integer><key>Minute</key><integer>30</integer></dict>");
@@ -81,9 +90,7 @@ else if (command === "install") {
 } else if (command === "share") {
   mainCheckoutOnly();
   const web = `http://127.0.0.1:${WEB_PORT}`;
-  const serve = JSON.parse(sh("tailscale", "serve", "status", "--json")) as { Web?: Record<string, { Handlers: Record<string, { Proxy?: string }> }> };
-  const used = Object.entries(serve.Web ?? {}).find(([host]) => host.endsWith(`:${PORT}`))?.[1].Handlers;
-  if (!isOurs(used, [localSite(), web])) throw new Error(`Tailscale port ${PORT} already serves something else; nothing was changed`);
+  if (!isOurs(shared(), [localSite(), web])) throw new Error(`Tailscale port ${PORT} already serves something else; nothing was changed`);
   sh("tailscale", "serve", "--bg", `--https=${PORT}`, "--set-path=/mcp", `${localSite()}/mcp`);
   sh("tailscale", "serve", "--bg", `--https=${PORT}`, web);
   console.log(`Your tailnet can reach Luma at ${tailnetOrigin()} and its MCP server at ${tailnetOrigin()}/mcp`);
@@ -91,11 +98,12 @@ else if (command === "install") {
   const [action, name] = args;
   await ensureBackend();
   if (["create", "pair", "web"].includes(action) && /^[\w.-]{1,60}$/.test(name ?? "")) {
+    // Before the token exists, so failing here leaves none behind.
+    const web = action === "web" ? webOrigin() : "", url = action === "web" ? "" : `${tailnetOrigin()}/mcp`;
     const secret = `luma_${randomBytes(32).toString("base64url")}`;
     await admin("run", "tokens:create", JSON.stringify({ hash: await sha256(secret), subject: "me", name, timeZone: args[2] ?? Intl.DateTimeFormat().resolvedOptions().timeZone }));
-    const url = `${tailnetOrigin()}/mcp`;
     if (action === "pair") qr.generate(pairingLink(url, secret), { small: true }, (code) => console.log(`Scan this with the iPhone's Camera, with Tailscale on. It gives full access to Luma, so don't share or screenshot it.\n\n${code}\nIf it was seen by anyone else: pnpm luma:token revoke ${name}`));
-    else if (action === "web") console.log(`Open this once in the browser you want to sign in, with Tailscale on. It gives full access to Luma, so don't share it.\n\n  ${signInLink(tailnetOrigin(), secret)}\n\nTo cancel it: pnpm luma:token revoke ${name}`);
+    else if (action === "web") console.log(`Open this once in the browser you want to sign in${web.startsWith("https") ? ", with Tailscale on" : ". It only works on this Mac; for other devices, run pnpm luma:share first"}. It gives full access to Luma, so don't share it.\n\n  ${signInLink(web, secret)}\n\nTo cancel it: pnpm luma:token revoke ${name}`);
     else console.log(`Token for ${name}. It is shown only once:\n\n  ${secret}\n\nOn that device, for Claude Code:\n  claude mcp add --scope user --transport http luma ${url} --header "Authorization: Bearer ${secret}"\n\nFor Codex, set LUMA_TOKEN to the token in your shell profile, then:\n  codex mcp add luma --url ${url} --bearer-token-env-var LUMA_TOKEN`);
   } else if (action === "list") console.log(await admin("run", "tokens:list"));
   else if (action === "revoke" && name) console.log(`Revoked ${await admin("run", "tokens:revoke", JSON.stringify({ name }))} token(s) named ${name}`);

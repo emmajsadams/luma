@@ -2,8 +2,9 @@
 import { CalendarDays, CircleCheck, NotebookPen, Search, Settings, Sun } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { BRAND } from "../lib/brand";
+import { drafts } from "../lib/drafts";
 import { moonPhase } from "../lib/view";
 import { LumaProvider, useLuma } from "./provider";
 import { TaskDialog } from "./tasks";
@@ -17,6 +18,7 @@ function Frame({ children }: { children: ReactNode }) {
   const path = usePathname();
   const { openedTask, problem, data } = useLuma();
   const [finding, setFinding] = useState(false);
+  const waiting = useSyncExternalStore(drafts.watch, drafts.waiting, drafts.waiting);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setFinding((f) => !f); }
@@ -33,7 +35,9 @@ function Frame({ children }: { children: ReactNode }) {
       <button className="find" onClick={() => setFinding(true)}><Search size={17} aria-hidden /><span>Find</span><kbd>⌘K</kbd></button>
       {LINKS.map(([href, title, Icon]) => <Link key={href} href={href} aria-current={path === href ? "page" : undefined}><Icon size={20} aria-hidden /><span>{title}</span></Link>)}
     </nav>
-    <main id="main" tabIndex={-1}>{problem && data && <p className="offline" role="alert">{problem} What you see may be out of date.</p>}{children}</main>
+    <main id="main" tabIndex={-1}>{problem && data && <p className="offline" role="alert">{problem} What you see may be out of date.</p>}
+      {waiting.map((d) => <p key={d.id} className="offline" role="alert">Changes to “{d.title}” aren’t saved yet. <Link href={`/notes?id=${d.id}`}>Open the note</Link></p>)}
+      {children}</main>
     {openedTask && <TaskDialog key={openedTask.id} task={openedTask} />}
     {finding && <Finder onClose={() => setFinding(false)} />}
   </div>;

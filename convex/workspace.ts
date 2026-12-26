@@ -1,9 +1,10 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { date, fail, getOwned, list as strings, log, ownedIds, requireOwner, text } from "./model";
 import { view as taskView } from "./tasks";
 import { view as eventView } from "./events";
+import { syncCard } from "./notes";
 
 const itemType = v.union(v.literal("task"), v.literal("note"), v.literal("event"));
 const handoffView = (h: Doc<"handoffs">) => ({
@@ -15,7 +16,7 @@ export const overview = query({ args: { today: v.string() }, handler: async (ctx
   const owner = await requireOwner(ctx);
   date(today);
   const tasks = (await ctx.db.query("tasks").withIndex("by_owner", (q) => q.eq("owner", owner).eq("trashedAt", undefined)).take(5000)).filter((t) => t.status !== "done");
-  const notes = await ctx.db.query("notes").withIndex("by_owner", (q) => q.eq("owner", owner).eq("trashedAt", undefined)).order("desc").take(1000);
+  const notes = await ctx.db.query("noteCards").withIndex("by_owner", (q) => q.eq("owner", owner).eq("trashedAt", undefined)).order("desc").take(5000);
   const handoffs = await ctx.db.query("handoffs").withIndex("by_owner", (q) => q.eq("owner", owner).eq("status", "open")).order("desc").take(10);
   // A summary, so it stays small: most urgent first, with totals so a cut-off list never looks complete.
   const due = (test: (d: string) => boolean) => {
@@ -28,7 +29,7 @@ export const overview = query({ args: { today: v.string() }, handler: async (ctx
     openTasks: tasks.length, overdue: due((d) => d < today), dueToday: due((d) => d === today),
     projects: Object.entries(projects).map(([name, openTasks]) => ({ name, openTasks })),
     noteFolders: [...new Set(notes.flatMap((n) => n.folder ?? []))].sort(),
-    recentNotes: notes.slice(0, 5).map((n) => ({ id: n._id, title: n.title })),
+    recentNotes: notes.slice(0, 5).map((n) => ({ id: n.noteId, title: n.title })),
     openHandoffs: handoffs.map((h) => ({ id: h._id, goal: h.goal, from: h.from })),
   };
 }});
@@ -41,6 +42,7 @@ export const setTrashed = mutation({
     const item = await getOwned(ctx, owner, table, args.id, { trashed: !args.trashed });
     if (!args.trashed && item.trashedAt === undefined) fail("This item is not in the trash");
     await ctx.db.patch(item._id, { trashedAt: args.trashed ? Date.now() : undefined, updatedAt: Date.now(), version: item.version + 1 });
+    if (args.type === "note") await syncCard(ctx, item._id as Id<"notes">);
     await log(ctx, owner, args.actor, `${args.type}.${args.trashed ? "trashed" : "restored"}`, item);
     return { id: item._id, title: item.title, trashed: args.trashed };
   },

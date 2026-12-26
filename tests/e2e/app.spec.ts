@@ -116,12 +116,88 @@ test.describe("offline", () => {
   await page.getByLabel("Note text").fill("One and two");
   await expect(page.locator(".save-state")).toHaveText("Not saved yet");
   await page.getByRole("link", { name: "Calendar" }).click();
+  await expect(page.getByText("Changes to “Draft” aren’t saved yet")).toBeVisible();
   await page.unroute("**/api/luma");
-  await page.getByRole("link", { name: "Notes" }).click();
-  await page.getByRole("button", { name: /Draft/ }).click();
-  await expect(page.locator(".save-state")).toHaveText("Saved");
-  expect((await device.call<{ body: string }>("note", { id })).body).toBe("One and two");
+  // Without opening the note again.
+  await expect.poll(async () => (await device.call<{ body: string }>("note", { id })).body, { timeout: 15_000 }).toBe("One and two");
+  await expect(page.getByText("aren’t saved yet")).toHaveCount(0);
   });
+  test("events load again by themselves after a failure", async ({ page, device }) => {
+    await device.call("createEvents", { timeZone: "America/Los_Angeles", events: [{ title: "Matinee", start: `${today()}T14:00` }] });
+    await page.route("**/api/luma", (route) => (route.request().postData()?.includes('"events"') ? route.fulfill({ status: 502, contentType: "application/json", body: '{"error":"Down"}' }) : route.continue()));
+    await page.goto("/calendar");
+    await expect(page.getByText("Couldn’t load your events")).toBeVisible();
+    await expect(page.getByText("Nothing planned")).toHaveCount(0);
+    await page.unroute("**/api/luma");
+    await expect(page.locator(".agenda").getByText("Matinee")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText("Couldn’t load your events")).toHaveCount(0);
+  });
+});
+
+test.describe("signed out while writing", () => {
+  test.use({ expectedError: /status of 401/ });
+  test("the text is kept and saved after signing in again", async ({ page, device }) => {
+    const { id } = await device.call<{ id: string }>("createNote", { title: "Letter", body: "Dear" });
+    await page.goto(`/notes?id=${id}`);
+    await page.getByRole("button", { name: "Edit" }).click();
+    await page.route("**/api/luma", (route) => route.fulfill({ status: 401, contentType: "application/json", body: '{"error":"Signed out"}' }));
+    await page.getByLabel("Note text").fill("Dear Rei");
+    await expect(page).toHaveURL(/sign-in/);
+    await page.unroute("**/api/luma");
+    await page.goto(`/sign-in#${device.token}`);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect.poll(async () => (await device.call<{ body: string }>("note", { id })).body, { timeout: 15_000 }).toBe("Dear Rei");
+  });
+});
+
+test.describe("two devices", () => {
+  test.use({ expectedError: /status of 409/ });
+  type Ev = { title: string; location: string; start: string; end: string; description: string };
+  test("an event changed elsewhere keeps both sets of changes, and a real clash asks", async ({ page, device }) => {
+    const [e] = await device.call<{ id: string }[]>("createEvents", { timeZone: "America/Los_Angeles", events: [{ title: "Recital", start: `${today()}T18:00` }] });
+    await page.goto("/calendar");
+    await page.locator(".agenda").getByText("Recital").click();
+    await device.call("updateEvents", { updates: [{ id: e.id, location: "Hall B" }] });
+    await page.getByLabel("Notes", { exact: true }).fill("Bring flowers");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(await device.call<Ev>("event", { id: e.id })).toMatchObject({ location: "Hall B", description: "Bring flowers" });
+
+    await page.locator(".agenda").getByText("Recital").click();
+    await device.call("updateEvents", { updates: [{ id: e.id, location: "Hall C" }] });
+    await page.getByLabel("Location").fill("Garden");
+    await page.getByRole("button", { name: "Save" }).click();
+    const message = page.getByRole("dialog").getByText("also changed somewhere else");
+    await expect(message).toBeVisible();
+    // On top of the dialog, not behind it.
+    expect(await message.evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })).toBe(true);
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect((await device.call<Ev>("event", { id: e.id })).location).toBe("Garden");
+  });
+  test("picking a date does not undo a reminder set elsewhere", async ({ page, device }) => {
+    const [t] = await device.call<{ id: string }[]>("createTasks", { tasks: [{ title: "Call the vet", remindAt: `${addDays(today(), 2)}T09:00` }] });
+    await page.goto("/tasks");
+    await page.getByText("Call the vet").click();
+    await device.call("updateTasks", { updates: [{ id: t.id, remindAt: `${addDays(today(), 2)}T18:00` }] });
+    await page.waitForTimeout(4000); // let the page hear about it
+    await page.getByRole("button", { name: "Tomorrow", exact: true }).click();
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect((await device.call<Tasks>("snapshot")).tasks).toMatchObject([{ dueDate: addDays(today(), 1), remindAt: `${addDays(today(), 2)}T18:00` }]);
+  });
+});
+
+test("Escape asks every time before dropping edits, and midnight ends stay on their day", async ({ page, device }) => {
+  await device.call("createEvents", { timeZone: "America/Los_Angeles", events: [{ title: "Late show", start: `${today()}T22:00`, end: `${addDays(today(), 1)}T00:00` }] });
+  await page.goto("/calendar");
+  await page.locator(".agenda").getByText("Late show").click();
+  await page.getByLabel("All day").check();
+  await expect(page.getByLabel("Ends")).toHaveValue(today());
+  let asked = 0;
+  page.on("dialog", (d) => { asked++; void d.dismiss(); });
+  for (let i = 0; i < 4; i++) { await page.keyboard.press("Escape"); await expect(page.getByRole("dialog")).toBeVisible(); }
+  expect(asked).toBe(4);
 });
 
 test("calendar: add an event, see it in the private feed, turn the feed off", async ({ page, request }) => {

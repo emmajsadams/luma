@@ -39,16 +39,19 @@ function check(e: { title: string; description: string; location: string; start:
   return { ...e, title: text(e.title, "Title", 500), description: text(e.description, "Description", 20000, false), location: text(e.location, "Location", 500, false), allDay: !timed(e.start) };
 }
 
+/** One event as stored: for a repeating one, its first occurrence. */
+export const get = query({ args: { id: v.string() }, handler: async (ctx, { id }) => ({ ...view(await getOwned(ctx, await requireOwner(ctx), "events", id)), series: null }) });
+
 /** Occurrences between two days, soonest first. For a repeating event, start and end are that occurrence's and series holds the first one's. */
 export const find = query({
-  args: { from: v.string(), to: v.string(), text: v.optional(v.string()), limit: v.optional(v.number()) },
+  args: { from: v.string(), to: v.string(), text: v.optional(v.string()), trashed: v.optional(v.boolean()), limit: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const owner = await requireOwner(ctx);
     date(args.from); date(args.to);
     if (args.to < args.from) fail("to is before from");
     if (Date.parse(args.to) - Date.parse(args.from) > 800 * 86_400_000) fail("Ask for at most about two years at a time");
     const words = args.text?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
-    const rows = await ctx.db.query("events").withIndex("by_owner", (q) => q.eq("owner", owner).eq("trashedAt", undefined)).take(5000);
+    const rows = await ctx.db.query("events").withIndex("by_owner", (q) => (args.trashed ? q.eq("owner", owner).gt("trashedAt", 0) : q.eq("owner", owner).eq("trashedAt", undefined))).take(5000);
     const all = rows.filter((e) => { const body = `${e.title} ${e.description} ${e.location}`.toLowerCase(); return words.every((w) => body.includes(w)); })
       .flatMap((e) => occurrences(e, args.from, args.to).map((o) => ({ ...view(e), ...o, series: e.recurrence ? { start: e.start, end: e.end } : null })))
       .sort((a, b) => a.start.localeCompare(b.start) || a.title.localeCompare(b.title));

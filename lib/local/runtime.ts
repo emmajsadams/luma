@@ -1,5 +1,5 @@
 import { execFile, spawn, type SpawnOptions } from "node:child_process";
-import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -79,9 +79,20 @@ export async function ensureBackend() {
   throw new Error(`Luma's local backend did not start. See ${join(dir, "backend.log")}`);
 }
 
+const liveFile = join(dir, "web-live");
+const live = () => (existsSync(liveFile) ? readFileSync(liveFile, "utf8").trim() : "");
+/** Builds the web app, then copies it for the service to run, so neither a failed build nor later ones touch the running copy. */
+export async function buildWeb() {
+  await new Promise<void>((done, stop) => spawn(join(root, "node_modules/.bin/next"), ["build"], { cwd: root, stdio: "inherit" }).on("exit", (code) => (code === 0 ? done() : stop(new Error("The web app did not build. Whatever was running before still is.")))));
+  // Beside .next, because its links to node_modules are relative.
+  const next = live() === ".next-live-a" ? ".next-live-b" : ".next-live-a";
+  rmSync(join(root, next), { recursive: true, force: true });
+  cpSync(join(root, ".next"), join(root, next), { recursive: true, verbatimSymlinks: true, filter: (from) => !/\.next\/(cache|dev)(\/|$)/.test(from) });
+  writeFileSync(liveFile, next);
+}
 /** The built web app, on loopback only; Tailscale is what other devices reach. */
 export const startWeb = (options: SpawnOptions) => spawn(join(root, "node_modules/.bin/next"), ["start", "--hostname", "127.0.0.1", "--port", String(WEB_PORT)],
-  { cwd: root, ...options, env: { ...process.env, LUMA_SITE_URL: localSite() } });
+  { cwd: root, ...options, env: { ...process.env, LUMA_SITE_URL: localSite(), LUMA_DIST: live() || ".next" } });
 
 export async function newKey() {
   const { privateKey, publicKey } = await generateKeyPair("ES256", { extractable: true });
@@ -106,5 +117,9 @@ export async function setup() {
     writeFileSync(keyFile, pem, { mode: 0o600 }); // last, so a failed setup can be rerun
   }
   await admin("dev", "--once", "--typecheck", "disable");
+  for (let cursor: string | null = null; ;) {
+    cursor = JSON.parse((await admin("run", "maintenance:fillNoteCards", JSON.stringify({ cursor }))) || "null") as string | null; // the CLI prints nothing for null
+    if (cursor === null) break;
+  }
   return url;
 }

@@ -4,7 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { addDays, daysBetween } from "../lib/calendar";
 import { dayLabel, eventTime, layoutDay, localStamp, longDay, monthGrid, onDay, onThisClock, repeatLabel, time, weekOf, zone, type Event, type Recurrence, type Shown, type Task } from "../lib/view";
-import { useLuma } from "./provider";
+import { useLuma, type CallError } from "./provider";
 import { Loading } from "./tasks";
 import { Dialog } from "./ui";
 import { CalendarLinks } from "./settings";
@@ -13,18 +13,27 @@ import { CalendarLinks } from "./settings";
 export function useEvents(from: string, to: string, keep = false) {
   const { call, changes } = useLuma();
   const [found, setFound] = useState<{ key: string; events: Shown[] } | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const key = `${from} ${to}`;
   useEffect(() => {
-    let current = true;
+    let current = true, retry: ReturnType<typeof setTimeout>;
     // A day more on each side, because an event's own time zone can put it on a neighbouring date.
-    call<{ events: Event[] }>("events", { from: addDays(from, -1), to: addDays(to, 1), limit: 2000 })
-      .then((r) => { if (current) setFound({ key, events: r.events.map((e) => onThisClock(e)).sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.from.localeCompare(b.from)) }); }, () => {});
-    return () => { current = false; };
+    const load = () => call<{ events: Event[] }>("events", { from: addDays(from, -1), to: addDays(to, 1), limit: 2000 }).then((r) => {
+      if (!current) return;
+      setProblem(null);
+      setFound({ key, events: r.events.map((e) => onThisClock(e)).sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.from.localeCompare(b.from)) });
+    }, () => { if (current) { setProblem("Couldn’t load your events. Trying again."); retry = setTimeout(load, 4000); } });
+    void load();
+    return () => { current = false; clearTimeout(retry); };
   }, [call, changes, from, to, key]);
-  return keep || found?.key === key ? (found?.events ?? null) : null;
+  return { events: keep || found?.key === key ? (found?.events ?? null) : null, problem };
 }
 
 type Draft = { event: Event | null; start: string; end: string };
+type Fields = Pick<Event, "title" | "location" | "description" | "allDay" | "start" | "end" | "recurrence">;
+const fieldsOf = (e: Event): Fields => ({ title: e.title, location: e.location, description: e.description, allDay: e.allDay, start: e.series?.start ?? e.start, end: e.series?.end ?? e.end, recurrence: e.recurrence });
+const KEYS = ["title", "location", "description", "allDay", "start", "end", "recurrence"] as const, TIMES: readonly string[] = ["allDay", "start", "end"];
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const HOUR = 52;
 
 export function CalendarPage() {
@@ -35,7 +44,7 @@ export function CalendarPage() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [sharing, setSharing] = useState(false);
   const days = useMemo(() => (mode === "month" ? monthGrid(day) : weekOf(day)), [mode, day]);
-  const events = useEvents(days[0], days[days.length - 1], true) ?? [];
+  const loaded = useEvents(days[0], days[days.length - 1], true), events = loaded.events ?? [];
   if (!data) return <Loading />;
   const go = (to: string) => router.replace(`/calendar?day=${to}`, { scroll: false });
   const move = (n: number) => {
@@ -64,6 +73,7 @@ export function CalendarPage() {
       <button onClick={() => setSharing(true)}><Rss size={16} />Apple Calendar</button>
       <button className="primary" onClick={() => add(day)}><Plus size={17} />New event</button>
     </header>
+    {loaded.problem && <p className="offline" role="alert">{loaded.problem}</p>}
     <div className="cal">
       {mode === "month" ? <Month days={days} day={day} events={events} tasksOn={tasksOn} onPick={go} onAdd={add} onEdit={edit} /> : <Week days={days} events={events} tasksOn={tasksOn} onAdd={add} onEdit={edit} onPick={go} onTask={openTask} />}
       <aside className="agenda day" aria-label={longDay(day)}>
@@ -72,7 +82,7 @@ export function CalendarPage() {
           {events.filter((e) => onDay(e, day)).map((e) => <li key={e.id + e.start}><button onClick={() => edit(e)}><time>{eventTime(e, day)}</time><span>{e.title}{e.location && <small><MapPin size={12} />{e.location}</small>}{e.recurrence && <small><Repeat size={12} />{repeatLabel(e.recurrence)}</small>}</span></button></li>)}
           {tasksOn(day).map((t) => <li key={t.id} className="is-task"><button onClick={() => openTask(t)}><time>Task</time><span>{t.title}</span></button></li>)}
         </ul>
-        {!events.some((e) => onDay(e, day)) && !tasksOn(day).length && <p className="quiet">Nothing planned</p>}
+        {!events.some((e) => onDay(e, day)) && !tasksOn(day).length && loaded.events && !loaded.problem && <p className="quiet">Nothing planned</p>}
         <button className="more" onClick={() => add(day)}><Plus size={15} />Add an event</button>
       </aside>
     </div>
@@ -131,11 +141,9 @@ const REPEATS: Recurrence["unit"][] = ["day", "weekday", "week", "month", "year"
 function EventDialog({ draft, onClose }: { draft: Draft; onClose: () => void }) {
   const { call, attempt, toast } = useLuma();
   const old = draft.event;
-  const [form, setForm] = useState(() => ({
-    title: old?.title ?? "", location: old?.location ?? "", description: old?.description ?? "", allDay: old?.allDay ?? false,
-    start: draft.start, end: draft.end, recurrence: old?.recurrence ?? null,
-  }));
-  const [first] = useState(form);
+  const [form, setForm] = useState<Fields>(() => (old ? fieldsOf(old) : { title: "", location: "", description: "", allDay: false, start: draft.start, end: draft.end, recurrence: null }));
+  const [first, setFirst] = useState(form); // what this form started from, or last took in from elsewhere
+  const [version, setVersion] = useState(old?.version);
   const [saving, setSaving] = useState(false);
   const [requestId] = useState(() => crypto.randomUUID());
   const set = (change: Partial<typeof form>) => setForm((f) => ({ ...f, ...change }));
@@ -143,7 +151,9 @@ function EventDialog({ draft, onClose }: { draft: Draft; onClose: () => void }) 
   const close = () => { if (!dirty || confirm("Discard your changes?")) onClose(); };
   const elsewhere = old && !old.allDay && old.timeZone !== zone() ? old.timeZone : null;
   function setAllDay(allDay: boolean) {
-    set(allDay ? { allDay, start: form.start.slice(0, 10), end: form.end.slice(0, 10) } : { allDay, start: `${form.start}T09:00`, end: `${form.end}T10:00` });
+    // An event until midnight does not reach into the next day.
+    const last = form.end.endsWith("T00:00") && form.end.slice(0, 10) > form.start.slice(0, 10) ? addDays(form.end, -1) : form.end.slice(0, 10);
+    set(allDay ? { allDay, start: form.start.slice(0, 10), end: last } : { allDay, start: `${form.start}T09:00`, end: `${form.end}T10:00` });
   }
   function setStart(start: string) {
     if (!start) return;
@@ -156,11 +166,23 @@ function EventDialog({ draft, onClose }: { draft: Draft; onClose: () => void }) 
   async function save(event: FormEvent) {
     event.preventDefault();
     setSaving(true);
-    const all = { title: form.title, location: form.location, description: form.description, start: form.start, end: form.end, recurrence: form.recurrence };
-    const changes = Object.fromEntries(Object.entries(all).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(first[k as keyof typeof first])));
-    if (changes.start || changes.end) Object.assign(changes, { start: form.start, end: form.end });
-    const ok = await attempt(() => (old ? call("updateEvents", { updates: [{ id: old.id, expectedVersion: old.version, ...changes }] })
-      : call("createEvents", { timeZone: zone(), requestId, events: [{ ...all, recurrence: all.recurrence ?? undefined }] })));
+    const { allDay: _, ...all } = form;
+    const ok = await attempt(async () => {
+      if (!old) return call("createEvents", { timeZone: zone(), requestId, events: [{ ...all, recurrence: all.recurrence ?? undefined }] });
+      const typed = KEYS.filter((k) => !same(form[k], first[k])), mine = KEYS.filter((k) => typed.includes(k) || (TIMES.includes(k) && typed.some((t) => TIMES.includes(t))));
+      const changes = Object.fromEntries(mine.filter((k) => k !== "allDay").map((k) => [k, form[k]]));
+      const send = (expectedVersion?: number) => call("updateEvents", { updates: [{ id: old.id, expectedVersion, ...changes }] });
+      try { return await send(version); } catch (error) {
+        if (!(error as CallError).conflict) throw error;
+        // Changed elsewhere while open. Take those changes in, keeping what was typed here.
+        const event = await call<Event>("event", { id: old.id }), latest = fieldsOf(event);
+        const clash = mine.some((k) => !same(latest[k], first[k]) && !same(latest[k], form[k]));
+        setFirst(latest); setVersion(event.version);
+        setForm({ ...latest, ...Object.fromEntries(mine.map((k) => [k, form[k]])) });
+        if (clash) throw new Error("This event was also changed somewhere else. Your edits are still here. Check it, then save again.");
+        return send(event.version);
+      }
+    });
     setSaving(false);
     if (ok) onClose();
   }

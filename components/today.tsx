@@ -9,7 +9,7 @@ import { Empty, Moon } from "./ui";
 
 export function TodayPage() {
   const { data, today } = useLuma();
-  const events = useEvents(today, addDays(today, 2));
+  const { events, problem } = useEvents(today, addDays(today, 2));
   if (!data) return <Loading />;
   const due = data.tasks.filter((t) => t.dueDate === today).sort(byUrgency), overdue = data.tasks.filter((t) => t.dueDate && t.dueDate < today).sort(byUrgency);
   const next = data.tasks.filter((t) => t.dueDate && t.dueDate > today && t.dueDate <= addDays(today, 7)).sort(byDue);
@@ -30,6 +30,7 @@ export function TodayPage() {
         <TaskGroup title="Next 7 days" tasks={next} limit={8} />
       </div>
       <aside className="agenda" aria-label="Coming up">
+        {problem && <p className="hint bad" role="status">{problem}</p>}
         {[0, 1, 2].map((n) => { const day = addDays(today, n), list = (events ?? []).filter((e) => onDay(e, day));
           return <section key={day}><h2>{dayLabel(day, today)}</h2>{events && !list.length && <p className="quiet">No events</p>}
             <ul>{list.map((e) => <li key={e.id + e.start}><Link href={`/calendar?day=${day}`}><time>{eventTime(e, day)}</time><span>{e.title}{e.location && <small>{e.location}</small>}</span></Link></li>)}</ul></section>; })}

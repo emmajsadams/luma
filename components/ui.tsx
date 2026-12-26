@@ -1,12 +1,21 @@
 "use client";
 import { X } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+
+// Everything outside an open dialog is behind it and can't be used, so messages have to be shown inside the top one.
+let open: HTMLDialogElement[] = [];
+const watchers = new Set<() => void>();
+const setOpen = (next: HTMLDialogElement[]) => { open = next; watchers.forEach((w) => w()); };
+export const useTopDialog = () => useSyncExternalStore((run) => { watchers.add(run); return () => { watchers.delete(run); }; }, () => open.at(-1) ?? null, () => null);
 
 /** A native dialog: focus stays inside, and Escape asks to close. */
 export function Dialog({ title, onClose, children, side = false }: { title: string; onClose: () => void; children: ReactNode; side?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); return () => d.close(); }, []);
-  return <dialog ref={ref} className={side ? "dialog side" : "dialog"} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }} onMouseDown={(e) => { if (e.target === ref.current) onClose(); }}>
+  useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); setOpen([...open, d]); return () => { setOpen(open.filter((x) => x !== d)); d.close(); }; }, []);
+  return <dialog ref={ref} className={side ? "dialog side" : "dialog"} aria-label={title}
+    // Browsers let a page refuse only some Escapes before closing the dialog anyway, so take the key before they see it.
+    onKeyDown={(e) => { if (e.key === "Escape" && !e.nativeEvent.isComposing) { e.preventDefault(); onClose(); } }} onCancel={(e) => { e.preventDefault(); onClose(); }}
+    onMouseDown={(e) => { if (e.target === ref.current) onClose(); }}>
     <div className="dialog-body">
       <header><h2>{title}</h2><button className="icon" aria-label="Close" onClick={onClose}><X size={18} /></button></header>
       {children}

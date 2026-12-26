@@ -1,6 +1,9 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { drafts, pushAll } from "../lib/drafts";
 import { localDay, type Snapshot, type Task } from "../lib/view";
+import { useTopDialog } from "./ui";
 
 export class CallError extends Error { constructor(message: string, readonly status: number) { super(message); } get conflict() { return this.message.startsWith("Conflict:"); } }
 type Toast = { id: number; text: string; bad?: boolean; action?: { label: string; run: () => void } };
@@ -15,7 +18,8 @@ type Luma = {
 };
 const Context = createContext<Luma | null>(null);
 export function useLuma() { const value = useContext(Context); if (!value) throw new Error("Missing LumaProvider"); return value; }
-const READS = new Set(["snapshot", "note", "notes", "events", "feeds"]);
+const READS = new Set(["snapshot", "note", "notes", "events", "event", "feeds"]);
+let leaving = false; // signed out: drafts are kept on this device, so there is nothing to warn about
 
 export function LumaProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<Snapshot | null>(null);
@@ -36,7 +40,7 @@ export function LumaProvider({ children }: { children: ReactNode }) {
     let answer: Response;
     try { answer = await fetch("/api/luma", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fn, args }) }); }
     catch { throw new CallError(READS.has(fn) ? "Can't reach Luma. Check your connection." : "Can't reach Luma, so this may not have been saved.", 0); }
-    if (answer.status === 401) { location.assign("/sign-in?again=1"); throw new CallError("You were signed out.", 401); }
+    if (answer.status === 401) { leaving = true; location.assign("/sign-in?again=1"); throw new CallError("You were signed out.", 401); }
     const body = (await answer.json().catch(() => ({ error: "Luma gave an unexpected answer." }))) as { value?: T; error?: string };
     if (!answer.ok) throw new CallError(body.error ?? "Something went wrong.", answer.status);
     return body.value as T;
@@ -85,14 +89,25 @@ export function LumaProvider({ children }: { children: ReactNode }) {
     return () => { clearInterval(timer); document.removeEventListener("visibilitychange", tick); window.removeEventListener("focus", tick); };
   }, [refresh]);
 
+  useEffect(() => {
+    const send = () => void pushAll(call);
+    const warn = (e: BeforeUnloadEvent) => { if (!leaving && drafts.all().length) { send(); e.preventDefault(); } };
+    send();
+    const timer = setInterval(send, 8000);
+    window.addEventListener("online", send); window.addEventListener("beforeunload", warn);
+    return () => { clearInterval(timer); window.removeEventListener("online", send); window.removeEventListener("beforeunload", warn); };
+  }, [call]);
+
+  const dialog = useTopDialog();
+  const messages = <div className="toasts" role="status" aria-live="polite">
+    {toasts.map((t) => <div key={t.id} className={t.bad ? "toast bad" : "toast"}>
+      <span>{t.text}</span>
+      {t.action && <button onClick={() => { t.action!.run(); setToasts((all) => all.filter((x) => x.id !== t.id)); }}>{t.action.label}</button>}
+    </div>)}
+  </div>;
   const value = useMemo(() => ({ data, today, problem, changes, call, attempt, toast, complete, openTask, openedTask }), [data, today, problem, changes, call, attempt, toast, complete, openedTask]);
   return <Context.Provider value={value}>
     {children}
-    <div className="toasts" role="status" aria-live="polite">
-      {toasts.map((t) => <div key={t.id} className={t.bad ? "toast bad" : "toast"}>
-        <span>{t.text}</span>
-        {t.action && <button onClick={() => { t.action!.run(); setToasts((all) => all.filter((x) => x.id !== t.id)); }}>{t.action.label}</button>}
-      </div>)}
-    </div>
+    {dialog ? createPortal(messages, dialog) : messages}
   </Context.Provider>;
 }
