@@ -84,7 +84,7 @@ test("zips inside an export open under every name Notion gives them", () => {
     const inner = mkdtempSync(join(tmpdir(), "notion-test-")), outer = mkdtempSync(join(tmpdir(), "notion-test-"));
     mkdirSync(join(inner, "ExportBlock-1a2b3c4d-5e6f"));
     writeFileSync(join(inner, "ExportBlock-1a2b3c4d-5e6f", `Tea ${h("a")}.md`), "# Tea\n\nGreen");
-    execFileSync("/usr/bin/ditto", ["-c", "-k", inner, join(outer, name)]);
+    execFileSync("zip", ["-qr", join(outer, name), "."], { cwd: inner });
     const plan = planNotion(outer);
     expect(plan.pages.map((p) => [p.title, p.folder]), name).toEqual([["Tea", undefined]]);
     expect(plan.warnings).toEqual([]);

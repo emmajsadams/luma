@@ -59,7 +59,7 @@ const columnsOf = (csv: string) => new Set([...(csv.replace(/^\uFEFF/, "").split
 
 /** Accepts Notion's "Markdown & CSV" export, zipped or not. Large exports contain zips inside the zip. */
 export function planNotion(source: string) {
-  const unzip = (file: string) => { const to = mkdtempSync(join(tmpdir(), "luma-notion-")); execFileSync("/usr/bin/ditto", ["-x", "-k", file, to]); return to; };
+  const unzip = (file: string) => { const to = mkdtempSync(join(tmpdir(), "luma-notion-")); if (process.platform === "darwin") execFileSync("/usr/bin/ditto", ["-x", "-k", file, to]); else execFileSync("unzip", ["-qq", file, "-d", to]); return to; };
   const pages: NotionPage[] = [], files: { path: string; source: string; type: string }[] = [], warnings: string[] = [], temporary: string[] = [];
   const found: { path: string; source: string }[] = [];
   const walk = (root: string, dir = root) => {
