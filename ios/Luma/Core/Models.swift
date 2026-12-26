@@ -54,6 +54,7 @@ struct Note: Codable, Identifiable, Hashable, Sendable {
 }
 
 struct TaskPage: Codable, Sendable { var tasks: [LumaTask]; var truncated: Bool }
+struct Saved: Codable, Sendable { var id: String; var title: String; var version: Int }
 struct NotePage: Codable, Sendable { var notes: [NoteSummary]; var total: Int }
 
 /// What the edit form holds. `changes` sends only what the person changed, so it cannot overwrite an edit made elsewhere to another field.
@@ -83,6 +84,16 @@ struct TaskDraft: Equatable, Sendable {
         if let day, let old = dueDate, let remind = remindAt { remindAt = Day.shift(remind, from: old, to: day) }
         dueDate = day
         if day == nil { recurrence = nil }
+    }
+
+    /// The task changed elsewhere while this form was open: keep what the person edited and take the rest from the newer version.
+    func rebased(from old: LumaTask, onto new: LumaTask) -> TaskDraft {
+        let before = TaskDraft(old)
+        var out = TaskDraft(new)
+        func keep<T: Equatable>(_ field: WritableKeyPath<TaskDraft, T>) { if self[keyPath: field] != before[keyPath: field] { out[keyPath: field] = self[keyPath: field] } }
+        keep(\.title); keep(\.description); keep(\.priority); keep(\.dueDate); keep(\.remindAt); keep(\.recurrence); keep(\.project)
+        if out.dueDate == nil { out.recurrence = nil }
+        return out
     }
 
     func changes(from task: LumaTask) -> [String: JSONValue] {

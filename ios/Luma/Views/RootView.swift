@@ -19,7 +19,7 @@ struct RootView: View {
                 NavigationStack { ConnectView() }
             }
         }
-        .task { await store.refresh() }
+        .task { await store.syncReminders(); await store.refresh() }
         .onChange(of: store.openedTask, initial: true) { _, id in open(id) }
         .onChange(of: store.tasks) { open(store.openedTask) }
         .sheet(item: $opened) { TaskEditor(task: $0) }

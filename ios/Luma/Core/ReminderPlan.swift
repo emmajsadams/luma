@@ -1,28 +1,55 @@
 import Foundation
 
-/// Decides which notifications the phone should have pending. Pure, so it can be tested without notifications.
+/// Decides which notifications the phone should have. Pure, so it can be tested without notifications.
 struct ReminderPlan: Equatable {
-    struct Item: Equatable, Sendable { var taskId: String; var title: String; var remindAt: String; var key: String }
+    struct Item: Equatable, Sendable {
+        var taskId: String
+        var title: String
+        /// When this one goes off. For a repeating task this can be a later occurrence than `remindAt`.
+        var at: String
+        /// Identifies the task's reminder as it was when scheduled, to recognise a notification that is out of date.
+        var key: String
+        var id: String { ReminderPlan.key(taskId, at) }
+    }
     /// Upcoming, soonest first. iOS keeps at most 64 pending notifications per app; the rest are added by later syncs.
     var upcoming: [Item] = []
     /// Came due before this phone heard about them, so they are shown right away.
     var late: [Item] = []
-    /// Every reminder this phone has dealt with, to remember for next time.
+    /// Ids this phone has dealt with, to remember for next time.
     var known: Set<String> = []
-    var waiting = 0
+    /// Keys that are still current. A snoozed or delivered notification with any other key is out of date.
+    var current: Set<String> = []
+    /// How many tasks have a reminder ahead.
+    var tasksAhead = 0
 
     static let capacity = 56 // leaves room for snoozed reminders
+    static let repeatsAhead = 7
     static func key(_ taskId: String, _ remindAt: String) -> String { "\(taskId)@\(remindAt)" }
 
     init(tasks: [LumaTask], known before: Set<String>, now: Date, zone: TimeZone = .current) {
-        let current = Day.stamp(now, zone: zone), oldest = Day.stamp(now.addingTimeInterval(-86_400), zone: zone)
-        let items = tasks.filter { !$0.isDone }.compactMap { t in t.remindAt.map { Item(taskId: t.id, title: t.title, remindAt: $0, key: Self.key(t.id, $0)) } }
-            .sorted { ($0.remindAt, $0.taskId) < ($1.remindAt, $1.taskId) }
-        let future = items.filter { $0.remindAt > current }
+        let present = Day.stamp(now, zone: zone), oldest = Day.stamp(now.addingTimeInterval(-86_400), zone: zone)
+        var items: [Item] = []
+        for task in tasks where !task.isDone {
+            guard let remindAt = task.remindAt else { continue }
+            let key = Self.key(task.id, remindAt)
+            current.insert(key)
+            items.append(Item(taskId: task.id, title: task.title, at: remindAt, key: key))
+            // A repeating task moves on only when it is completed. Without these, one missed day would end its reminders.
+            guard let rule = task.recurrence, let due = task.dueDate else { continue }
+            var ahead = remindAt > present ? 1 : 0
+            for n in 1...4000 where ahead < Self.repeatsAhead {
+                let at = Day.shift(remindAt, from: due, to: Day.occurrence(n, after: due, rule))
+                if at > present { ahead += 1 }
+                if at >= oldest { items.append(Item(taskId: task.id, title: task.title, at: at, key: key)) }
+            }
+        }
+        items.sort { ($0.at, $0.taskId) < ($1.at, $1.taskId) }
+        let future = items.filter { $0.at > present }, past = items.filter { $0.at <= present }
         upcoming = Array(future.prefix(Self.capacity))
-        waiting = future.count - upcoming.count
-        let past = items.filter { $0.remindAt <= current }
-        late = past.filter { $0.remindAt >= oldest && !before.contains($0.key) }
-        known = Set(upcoming.map(\.key)).union(past.map(\.key))
+        tasksAhead = Set(future.map(\.taskId)).count
+        late = past.filter { $0.at >= oldest && !before.contains($0.id) }
+        // Recent ones are kept even if their task closed, so undoing a completion does not repeat the reminder.
+        let recent = before.filter { id in id.split(separator: "@").last.map { $0 >= oldest && $0 <= present } ?? false }
+        known = Set(upcoming.map(\.id)).union(past.map(\.id)).union(recent)
     }
 }

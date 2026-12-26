@@ -8,7 +8,7 @@ struct NotesView: View {
     var body: some View {
         NavigationStack {
             List {
-                SyncProblemRow()
+                if let problem = store.notesProblem { Label(problem, systemImage: "wifi.exclamationmark").font(.footnote) }
                 ForEach(store.notes) { note in
                     NavigationLink(value: note) {
                         VStack(alignment: .leading, spacing: 3) {
@@ -21,7 +21,7 @@ struct NotesView: View {
                 if store.notesTotal > store.notes.count { Text("Showing \(store.notes.count) of \(store.notesTotal). Search to find the rest.").font(.footnote).foregroundStyle(.secondary) }
             }
             .overlay {
-                if store.notes.isEmpty, store.syncProblem == nil {
+                if store.notes.isEmpty, store.notesProblem == nil {
                     if search.isEmpty { ContentUnavailableView("No notes yet", systemImage: "note.text", description: Text("Add one here, or ask any AI connected to Luma.")) } else { ContentUnavailableView.search(text: search) }
                 }
             }
@@ -65,7 +65,9 @@ private struct NoteView: View {
 private struct NoteEditor: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
-    let note: Note?
+    @State private var note: Note?
+    @State private var theirs: Note?
+    @State private var tried = false
     let onSave: (Note) -> Void
     @State private var title: String
     @State private var text: String
@@ -74,7 +76,7 @@ private struct NoteEditor: View {
     @State private var requestId = UUID().uuidString
 
     init(note: Note?, onSave: @escaping (Note) -> Void) {
-        self.note = note; self.onSave = onSave
+        _note = State(initialValue: note); self.onSave = onSave
         _title = State(initialValue: note?.title ?? ""); _text = State(initialValue: note?.body ?? "")
     }
     private var changed: Bool { title != (note?.title ?? "") || text != (note?.body ?? "") }
@@ -95,6 +97,11 @@ private struct NoteEditor: View {
             }
             .confirmationDialog("Discard your changes?", isPresented: $confirmDiscard) { Button("Discard", role: .destructive) { dismiss() } }
             .interactiveDismissDisabled(changed || saving)
+            .alert("This note was also changed somewhere else", isPresented: Binding { theirs != nil } set: { if !$0 { theirs = nil } }, presenting: theirs) { latest in
+                Button("Replace it with mine", role: .destructive) { note = latest; save() }
+                Button("Use the other version") { onSave(latest); dismiss() }
+                Button("Keep editing", role: .cancel) {}
+            } message: { _ in Text("Nothing has been saved. Replacing it discards the other change. Using the other version discards what you typed.") }
         }
         .modifier(FailureAlert())
     }
@@ -102,7 +109,14 @@ private struct NoteEditor: View {
         saving = true
         Task {
             let saved = await store.attempt {
-                if let note { onSave(try await store.saveNote(note, title: title, body: text)) } else { try await store.createNote(title: title, body: text, requestId: requestId) }
+                if let note {
+                    do { onSave(try await store.saveNote(note, title: title, body: text)) }
+                    catch LumaError.conflict { theirs = try await store.note(note.id); throw CancellationError() }
+                } else {
+                    let retry = tried
+                    tried = true
+                    try await store.createNote(title: title, body: text, requestId: requestId, isRetry: retry)
+                }
             }
             saving = false
             if saved { dismiss() }

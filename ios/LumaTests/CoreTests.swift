@@ -38,7 +38,10 @@ final class CoreTests: XCTestCase {
         let plan = ReminderPlan(tasks: tasks, known: ["shown@2026-03-10T08:00"], now: now, zone: utc)
         XCTAssertEqual(plan.upcoming.map(\.taskId), ["soon", "later"])
         XCTAssertEqual(plan.late.map(\.taskId), ["missed"])
+        XCTAssertFalse(plan.current.contains("done@2026-03-11T09:00"))
         XCTAssertEqual(ReminderPlan(tasks: tasks, known: plan.known, now: now, zone: utc).late, [], "a late reminder is shown once")
+        let closed = ReminderPlan(tasks: [], known: plan.known, now: now, zone: utc)
+        XCTAssertEqual(ReminderPlan(tasks: tasks, known: closed.known, now: now, zone: utc).late, [], "undoing a completion does not repeat it")
     }
 
     func testReminderPlanKeepsTheSoonestWhenThereAreTooMany() {
@@ -46,7 +49,57 @@ final class CoreTests: XCTestCase {
         let tasks = (1...80).map { LumaTask(id: "\($0)", title: "t", remindAt: Day.add($0, to: "2026-03-10") + "T09:00") }
         let plan = ReminderPlan(tasks: tasks.shuffled(), known: [], now: now, zone: utc)
         XCTAssertEqual(plan.upcoming.map(\.taskId), (1...ReminderPlan.capacity).map(String.init))
-        XCTAssertEqual(plan.waiting, 80 - ReminderPlan.capacity)
+        XCTAssertEqual(plan.tasksAhead, 80)
+    }
+
+    func testASkippedDayDoesNotEndDailyReminders() {
+        let now = Day.date("2026-03-10T12:00", zone: utc)!
+        let pills = LumaTask(id: "p", title: "Pills", dueDate: "2026-03-08", remindAt: "2026-03-08T21:00", recurrence: Recurrence(every: 1, unit: "day"))
+        let plan = ReminderPlan(tasks: [pills], known: ["p@2026-03-09T21:00"], now: now, zone: utc)
+        XCTAssertEqual(plan.upcoming.map(\.at), (10...16).map { "2026-03-\($0)T21:00" })
+        XCTAssertEqual(Set(plan.upcoming.map(\.key)), ["p@2026-03-08T21:00"])
+        XCTAssertEqual(plan.late, [])
+    }
+
+    func testOccurrencesMatchTheServer() {
+        XCTAssertEqual(Day.occurrence(1, after: "2026-01-31", Recurrence(every: 1, unit: "month")), "2026-02-28")
+        XCTAssertEqual(Day.occurrence(2, after: "2026-01-31", Recurrence(every: 1, unit: "month")), "2026-03-31")
+        XCTAssertEqual(Day.occurrence(1, after: "2026-03-13", Recurrence(every: 1, unit: "weekday")), "2026-03-16")
+        XCTAssertEqual(Day.occurrence(2, after: "2026-03-10", Recurrence(every: 2, unit: "week")), "2026-04-07")
+    }
+
+    func testAnEditKeepsChangesMadeElsewhere() {
+        let old = LumaTask(id: "a", title: "Rent", dueDate: "2026-03-10", remindAt: "2026-03-10T09:00", version: 1)
+        let new = LumaTask(id: "a", title: "Rent", description: "Pay online", dueDate: "2026-03-20", remindAt: "2026-03-20T09:00", version: 2)
+        var draft = TaskDraft(old)
+        draft.priority = 1
+        XCTAssertEqual(draft.rebased(from: old, onto: new).changes(from: new), ["priority": .int(1)])
+    }
+
+    // MARK: Store
+
+    @MainActor func testARetriedCreateSavesWhatWasTypedSince() async throws {
+        let store = Store(api: LostReply())
+        var draft = TaskDraft()
+        draft.title = "Buy stamps"
+        do { try await store.create(draft, requestId: "r", isRetry: false); XCTFail("should fail") } catch { XCTAssertEqual(error as? LumaError, .unreachable) }
+        draft.description = "The large ones"
+        try await store.create(draft, requestId: "r", isRetry: true)
+        XCTAssertEqual(store.tasks.map(\.description), ["The large ones"])
+    }
+
+    @MainActor func testAnOldReminderDoesNotCompleteTheNextOccurrence() async throws {
+        let store = Store(api: DemoAPI())
+        await store.refresh()
+        let ferns = store.tasks.first { $0.id == "1" }!
+        let key = ReminderPlan.key("1", ferns.remindAt!)
+        try await store.completeFromReminder(taskId: "1", key: key)
+        let next = store.tasks.first { $0.id == "1" }!
+        XCTAssertEqual(next.dueDate, Day.add(7, to: ferns.dueDate!))
+        do { try await store.completeFromReminder(taskId: "1", key: key); XCTFail("should say it changed") } catch {}
+        XCTAssertEqual(store.tasks.first { $0.id == "1" }, next)
+        try await store.undoComplete(store.undo!)
+        XCTAssertEqual(store.tasks.first { $0.id == "1" }?.remindAt, ferns.remindAt)
     }
 
     func testMarkdownKeepsEverything() {
@@ -68,24 +121,42 @@ final class CoreTests: XCTestCase {
         return #"{"jsonrpc":"2.0","id":1,"result":{"isError":\#(isError),"content":[{"type":"text","text":\#(text)}]}}"#
     }
 
-    func testReadsEveryPageAndAuthenticates() async throws {
+    private func page(_ ids: [Int], truncated: Bool) -> String {
+        let tasks = ids.map { #"{"id":"\#($0)","title":"T","description":"","status":"todo","priority":4,"dueDate":null,"remindAt":null,"recurrence":null,"project":null,"labels":[],"parentId":null,"noteIds":[],"version":1,"trashed":false}"# }
+        return result(#"{"tasks":[\#(tasks.joined(separator: ","))],"total":0,"truncated":\#(truncated)}"#)
+    }
+
+    func testReadsEveryPageEvenIfTheListMoves() async throws {
         let secret = secret
+        var all = Array(0..<500), calls = 0
         let api = api { request, body in
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer \(secret)")
-            let arguments = (body["params"] as! [String: Any])["arguments"] as! [String: Any]
-            let first = arguments["offset"] as! Int == 0
-            let task = #"{"id":"\#(first ? "a" : "b")","title":"T","description":"","status":"todo","priority":4,"dueDate":null,"remindAt":null,"recurrence":null,"project":null,"labels":[],"parentId":null,"noteIds":[],"version":1,"trashed":false}"#
-            return (200, self.result(#"{"tasks":[\#(task)],"total":2,"truncated":\#(first)}"#))
+            let offset = ((body["params"] as! [String: Any])["arguments"] as! [String: Any])["offset"] as! Int
+            calls += 1
+            if calls == 2 { all.removeFirst() } // finished elsewhere between pages
+            return (200, self.page(Array(all.dropFirst(offset).prefix(200)), truncated: all.count > offset + 200))
         }
         let tasks = try await api.openTasks()
-        XCTAssertEqual(tasks.map(\.id).sorted(), ["a", "b"])
+        XCTAssertEqual(tasks.compactMap { Int($0.id) }, Array(1..<500))
     }
 
     func testErrorsAreReported() async {
-        for (status, body, expected) in [(401, "{}", LumaError.unauthorized), (502, "", .unreachable), (200, result("Conflict: read it again", isError: true), .rejected("Conflict: read it again")), (200, "<html>", .unexpected("status 200"))] {
+        for (status, body, expected) in [(401, "{}", LumaError.unauthorized), (502, "", .unreachable), (200, result("Conflict: read it again", isError: true), .conflict), (200, "<html>", .unexpected("status 200"))] {
             do { _ = try await api { _, _ in (status, body) }.call("get_overview", [:]); XCTFail("should fail") }
             catch { XCTAssertEqual(error as? LumaError, expected) }
         }
+    }
+}
+
+/// Creates the task, but the first answer never arrives.
+private actor LostReply: LumaAPI {
+    private let demo = DemoAPI()
+    private var made: Data?
+    func call(_ tool: String, _ arguments: [String: JSONValue]) async throws -> Data {
+        guard tool == "create_tasks" else { return try await demo.call(tool, arguments) }
+        if let made { return made }
+        made = try await demo.call(tool, arguments)
+        throw LumaError.unreachable
     }
 }
 

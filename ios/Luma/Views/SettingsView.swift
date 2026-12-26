@@ -18,9 +18,9 @@ struct SettingsView: View {
                         Label("Notifications are off, so reminders won't appear.", systemImage: "bell.slash").foregroundStyle(.orange)
                         Button("Turn on in iPhone Settings") { openURL(URL(string: UIApplication.openNotificationSettingsURLString)!) }
                     } else if access == .notDetermined {
-                        Button("Allow notifications") { Task { await Notifications.shared.requestAccess(); await store.refresh(); await check() } }
+                        Button("Allow notifications") { Task { await Notifications.shared.requestAccess(); await store.syncReminders(); await check() } }
                     } else {
-                        LabeledContent("Reminders ahead", value: "\(store.reminderCount)")
+                        LabeledContent("Tasks with a reminder ahead", value: "\(store.reminderCount)")
                         Button(testSent ? "Sent. It arrives in 5 seconds" : "Send a test notification") { Task { testSent = await store.attempt { try await Notifications.shared.sendTest() } } }.disabled(testSent)
                     }
                 } header: { Text("Reminders") } footer: {
@@ -37,7 +37,7 @@ struct SettingsView: View {
             .confirmationDialog("Disconnect this phone?", isPresented: $confirmDisconnect, titleVisibility: .visible) {
                 Button("Disconnect", role: .destructive) { store.disconnect() }
             } message: { Text("This removes the saved tasks, reminders and access token from this phone. Your data on the Mac stays. To cancel the token itself, run pnpm luma:token revoke on the Mac.") }
-            .task(id: phase) { await check() }
+            .task(id: phase) { await check(); await store.syncReminders() }
         }
     }
     private func check() async { access = await Notifications.shared.status() }

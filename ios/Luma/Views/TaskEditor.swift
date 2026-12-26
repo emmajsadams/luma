@@ -3,16 +3,18 @@ import SwiftUI
 struct TaskEditor: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
-    private let task: LumaTask?
+    /// The version being edited. Kept here, not read from the list, so a refresh behind this form can't make old values look like edits.
+    @State private var task: LumaTask?
     @State private var draft: TaskDraft
     @State private var original: TaskDraft
     @State private var saving = false
     @State private var confirmDiscard = false
     @State private var requestId = UUID().uuidString
+    @State private var tried = false
     @FocusState private var titleFocused: Bool
 
-    init(task: LumaTask) { self.task = task; let d = TaskDraft(task); _draft = State(initialValue: d); _original = State(initialValue: d) }
-    init(draft: TaskDraft) { task = nil; _draft = State(initialValue: draft); _original = State(initialValue: draft) }
+    init(task: LumaTask) { _task = State(initialValue: task); let d = TaskDraft(task); _draft = State(initialValue: d); _original = State(initialValue: d) }
+    init(draft: TaskDraft) { _task = State(initialValue: nil); _draft = State(initialValue: draft); _original = State(initialValue: draft) }
 
     private static let repeats: [Recurrence] = [.init(every: 1, unit: "day"), .init(every: 1, unit: "weekday"), .init(every: 1, unit: "week"), .init(every: 2, unit: "week"), .init(every: 1, unit: "month")]
 
@@ -81,10 +83,25 @@ struct TaskEditor: View {
         saving = true
         Task {
             let saved = await store.attempt {
-                if let task { try await store.save(draft, to: task) } else { try await store.create(draft, requestId: requestId) }
+                if let task { try await saveEdit(task) } else {
+                    let retry = tried
+                    tried = true
+                    try await store.create(draft, requestId: requestId, isRetry: retry)
+                }
             }
             saving = false
             if saved { dismiss() }
+        }
+    }
+    private func saveEdit(_ old: LumaTask) async throws {
+        do { try await store.save(draft, to: old) } catch LumaError.conflict {
+            await store.refresh()
+            guard let new = store.tasks.first(where: { $0.id == old.id }) else { throw LumaError.rejected("This task was finished or deleted somewhere else, so your changes can't be saved.") }
+            guard new.version != old.version else { throw LumaError.unreachable }
+            draft = draft.rebased(from: old, onto: new)
+            original = TaskDraft(new)
+            task = new
+            throw LumaError.rejected("This task was also changed somewhere else. Your edits are still here, with the other changes added. Check it, then save again.")
         }
     }
 }

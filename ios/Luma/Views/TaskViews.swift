@@ -98,19 +98,16 @@ private struct TaskContent<Rows: View>: View {
 private struct UndoBar: View {
     @Environment(Store.self) private var store
     var body: some View {
-        if let task = store.undo {
+        if let undo = store.undo {
+            let task = undo.task
             HStack {
                 Text(task.recurrence == nil ? "Done: \(task.title)" : "Done until next time: \(task.title)").lineLimit(1)
                 Spacer()
-                Button("Undo") { Task { await store.attempt { try await store.undoComplete(task) } } }.fontWeight(.semibold)
+                Button("Undo") { Task { await store.attempt { try await store.undoComplete(undo) } } }.fontWeight(.semibold)
             }
             .font(.subheadline).padding(.horizontal, 16).padding(.vertical, 12)
             .background(.regularMaterial, in: .capsule).padding(.horizontal).padding(.bottom, 8)
             .transition(.move(edge: .bottom).combined(with: .opacity))
-            .task(id: task) {
-                try? await Task.sleep(for: .seconds(6))
-                if !Task.isCancelled, store.undo == task { withAnimation { store.undo = nil } }
-            }
         }
     }
 }
@@ -119,7 +116,6 @@ struct TaskRow: View {
     @Environment(Store.self) private var store
     let task: LumaTask
     var showsDue = true
-    @State private var editing = false
     @State private var working = false
 
     var body: some View {
@@ -130,14 +126,13 @@ struct TaskRow: View {
                     .frame(minWidth: 28, minHeight: 32).contentShape(.rect)
             }
             .buttonStyle(.plain).disabled(working).accessibilityLabel("Complete \(task.title)")
-            Button { editing = true } label: {
+            Button { store.openedTask = task.id } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(task.title).foregroundStyle(.primary).multilineTextAlignment(.leading)
                     FlowText(parts: details(today)).font(.caption)
                 }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
             }.buttonStyle(.plain).accessibilityHint("Opens the task")
         }
-        .sheet(isPresented: $editing) { TaskEditor(task: task) }
         .swipeActions(edge: .leading) { Button("Tomorrow", systemImage: "sunrise") { run { try await store.reschedule(task, to: Day.add(1, to: today)) } }.tint(.orange) }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) { Button("Trash", systemImage: "trash", role: .destructive) { run { try await store.trash(task) } } }
     }

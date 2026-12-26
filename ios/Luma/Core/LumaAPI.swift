@@ -21,13 +21,14 @@ struct Connection: Codable, Equatable, Sendable {
 }
 
 enum LumaError: LocalizedError, Equatable {
-    case notConnected, unreachable, unauthorized, rejected(String), unexpected(String)
+    case notConnected, unreachable, unauthorized, conflict, rejected(String), unexpected(String)
 
     var errorDescription: String? {
         switch self {
         case .notConnected: "Connect to Luma in Settings first."
         case .unreachable: "Can't reach Luma. Check that Tailscale is on and your Mac is awake."
         case .unauthorized: "This phone's access was revoked or is wrong. Pair it again in Settings."
+        case .conflict: "This was changed somewhere else, so nothing was saved. You're now seeing the latest version. Try again."
         case .rejected(let message): message
         case .unexpected(let detail): "Luma gave an unexpected answer (\(detail))."
         }
@@ -45,16 +46,24 @@ extension LumaAPI {
         do { return try JSONDecoder().decode(T.self, from: data) } catch { throw LumaError.unexpected("\(tool) result") }
     }
 
-    /// Every open task, page by page.
+    /// Every open task, page by page. Pages overlap by one task: if that task is not where it was, the list moved while
+    /// it was being read and something may have been skipped, so start again.
     func openTasks() async throws -> [LumaTask] {
-        var found: [String: LumaTask] = [:]
-        var offset = 0
-        while true {
-            let page = try await call("find_tasks", ["limit": .int(200), "offset": .int(offset)], as: TaskPage.self)
-            for task in page.tasks { found[task.id] = task }
-            offset += page.tasks.count
-            if !page.truncated || page.tasks.isEmpty { return Array(found.values) }
+        attempts: for _ in 0..<4 {
+            var found: [LumaTask] = []
+            while true {
+                let page = try await call("find_tasks", ["limit": .int(200), "offset": .int(max(0, found.count - 1))], as: TaskPage.self)
+                if let last = found.last {
+                    guard page.tasks.first?.id == last.id else { continue attempts }
+                    found.removeLast()
+                }
+                let before = found.count
+                found += page.tasks
+                guard Set(found.map(\.id)).count == found.count, !page.truncated || found.count > before + 1 else { continue attempts }
+                if !page.truncated { return found }
+            }
         }
+        throw LumaError.unexpected("tasks kept changing while loading")
     }
 }
 
@@ -99,7 +108,7 @@ final class LiveAPI: NSObject, LumaAPI, URLSessionTaskDelegate {
         guard let answer = try? JSONDecoder().decode(Response.self, from: data) else { throw LumaError.unexpected("status \(status)") }
         if let error = answer.error { throw LumaError.rejected(error.message) }
         guard let result = answer.result, let text = result.content.first?.text else { throw LumaError.unexpected("status \(status)") }
-        if result.isError == true { throw LumaError.rejected(text) }
+        if result.isError == true { throw text.hasPrefix("Conflict:") ? LumaError.conflict : LumaError.rejected(text) }
         return Data(text.utf8)
     }
 

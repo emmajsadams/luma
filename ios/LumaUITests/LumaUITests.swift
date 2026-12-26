@@ -49,7 +49,7 @@ final class LumaUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Lighthouse walk"].waitForExistence(timeout: 5))
         shot("6-note")
         app.tabBars.buttons["Settings"].tap()
-        XCTAssertTrue(app.staticTexts["Sample data"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Sample data")).firstMatch.waitForExistence(timeout: 5))
         shot("7-settings")
     }
 

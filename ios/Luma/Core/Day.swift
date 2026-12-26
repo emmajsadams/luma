@@ -35,6 +35,24 @@ enum Day {
         guard let start = date(day, zone: utc), let end = calendar(utc).date(byAdding: .day, value: days, to: start) else { return day }
         return string(end, zone: utc)
     }
+    /// The nth date after `day` in a repeating series, by the same rules as `nextDue` in convex/model.ts.
+    static func occurrence(_ n: Int, after day: String, _ rule: Recurrence) -> String {
+        switch rule.unit {
+        case "weekday":
+            var next = day, left = n
+            while left > 0 {
+                next = add(1, to: next)
+                let utc = TimeZone(identifier: "UTC")!
+                if let date = date(next, zone: utc), ![1, 7].contains(calendar(utc).component(.weekday, from: date)) { left -= 1 }
+            }
+            return next
+        case "month":
+            let utc = TimeZone(identifier: "UTC")!
+            guard let start = date(day, zone: utc), let next = calendar(utc).date(byAdding: .month, value: n * rule.every, to: start) else { return day }
+            return string(next, zone: utc)
+        default: return add(n * rule.every * (rule.unit == "week" ? 7 : 1), to: day)
+        }
+    }
     static func shift(_ remindAt: String, from: String, to: String) -> String {
         let utc = TimeZone(identifier: "UTC")!
         guard let a = date(from, zone: utc), let b = date(to, zone: utc) else { return remindAt }

@@ -23,6 +23,8 @@ Scan the code with the Camera app. The token is kept in the phone's Keychain, is
 
 Any client can set `remindAt` on a task. The app turns those into local notifications, which go off with no connection. **A new or changed reminder reaches the phone only when the app syncs**: when you open it, or when iOS allows a background refresh, which is not guaranteed. A reminder that came due before the phone heard about it, within the last day, is shown as soon as it syncs. Until remote push exists, don't rely on this alone for anything critical, such as medication.
 
+A repeating task moves on when you mark it done. If you skip one, the phone still reminds you at the next 7 occurrences, each with the same task to complete.
+
 Times are wall-clock times: 9:00 means 9:00 wherever the phone is. iOS allows 64 pending notifications per app; Luma schedules the soonest 56 and adds the rest at later syncs.
 
 ## Offline

@@ -79,8 +79,10 @@ async function patch(ctx: MutationCtx, task: Doc<"tasks">, change: Partial<Doc<"
 }
 /** Completing a recurring task moves it to its next date instead of closing it. */
 function completion(task: Doc<"tasks">, today?: string): Partial<Doc<"tasks">> {
-  if (task.recurrence && task.dueDate)
-    return { status: "todo", dueDate: nextDue(task.dueDate, task.recurrence, date(today ?? new Date().toISOString().slice(0, 10))), completedAt: Date.now() };
+  if (task.recurrence && task.dueDate) {
+    const dueDate = nextDue(task.dueDate, task.recurrence, date(today ?? new Date().toISOString().slice(0, 10)));
+    return { status: "todo", dueDate, ...(task.remindAt ? { remindAt: shiftReminder(task.remindAt, task.dueDate, dueDate) } : {}), completedAt: Date.now() };
+  }
   return { status: "done", completedAt: Date.now() };
 }
 
@@ -140,12 +142,10 @@ export const update = mutation({
       const task = await getOwned(ctx, owner, "tasks", id);
       checkVersion(task, expectedVersion);
       const change = await clean(ctx, owner, input, task);
+      // A reminder follows its due date, unless this call sets one.
+      if (input.remindAt === undefined && task.remindAt && task.dueDate && change.dueDate) change.remindAt = shiftReminder(task.remindAt, task.dueDate, change.dueDate);
       if (next === "done" && task.status !== "done") Object.assign(change, completion({ ...task, ...change }, args.today));
       else if (next && next !== task.status) Object.assign(change, { status: next, completedAt: undefined });
-      // A reminder follows its due date. One given in this call belongs to the date given with it, so only completion moves it.
-      const from = input.remindAt === undefined ? task.dueDate : (input.dueDate ?? task.dueDate);
-      const { dueDate: to, remindAt } = { ...task, ...change };
-      if (remindAt && from && to && from !== to) change.remindAt = shiftReminder(remindAt, from, to);
       if (!Object.keys(change).length) fail(`Nothing to change on task "${id}"`);
       changed.push(view(await patch(ctx, task, change, next === "done" ? "task.completed" : "task.updated", args.actor)));
     }

@@ -3,6 +3,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { convexTest } from "convex-test";
 import { beforeEach, expect, test } from "vitest";
 import schema from "../../convex/schema";
+import { api } from "../../convex/_generated/api";
 import { nextDue } from "../../convex/model";
 import { createServer, type Backend } from "../../mcp/server";
 import { pairingLink } from "../../lib/token";
@@ -156,4 +157,15 @@ test("find_tasks pages through every match", async () => {
 test("the iPhone pairing link survives URL characters", () => {
   const link = new URL(pairingLink("https://mac.example.ts.net:8447/mcp", "luma_a-b_c"));
   expect([link.protocol, link.host, link.searchParams.get("url"), link.searchParams.get("token")]).toEqual(["luma:", "connect", "https://mac.example.ts.net:8447/mcp", "luma_a-b_c"]);
+});
+test("completing in the web app moves the reminder too", async () => {
+  const c = await connect();
+  const [t] = await c.ok("create_tasks", { tasks: [{ title: "Meds", dueDate: "2099-03-10", remindAt: "2099-03-10T09:00", recurrence: { every: 1, unit: "day" } }] });
+  await db.withIdentity({ subject: "emma", issuer: "https://t.test" }).mutation(api.tasks.toggle, { id: t.id });
+  expect((await c.ok("find_tasks")).tasks).toMatchObject([{ dueDate: "2099-03-11", remindAt: "2099-03-11T09:00" }]);
+});
+test("moving and completing in one call shifts the reminder once per date", async () => {
+  const c = await connect();
+  const [t] = await c.ok("create_tasks", { tasks: [{ title: "Meds", dueDate: "2026-03-08", remindAt: "2026-03-08T09:00", recurrence: { every: 1, unit: "week" } }] });
+  expect(await c.ok("update_tasks", { updates: [{ id: t.id, dueDate: "2026-03-10", status: "done" }] })).toMatchObject([{ dueDate: "2026-03-17", remindAt: "2026-03-17T09:00" }]);
 });

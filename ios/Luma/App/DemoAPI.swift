@@ -48,7 +48,7 @@ actor DemoAPI: LumaAPI {
             if case .string(let title)? = arguments["title"] { notes[i!].title = title }
             if case .string(let body)? = arguments["body"] { notes[i!].body = body }
             notes[i!].version += 1
-            return Data("{}".utf8)
+            return try encoder.encode(Saved(id: notes[i!].id, title: notes[i!].title, version: notes[i!].version))
         default: throw LumaError.rejected("Not in the demo")
         }
     }
