@@ -17,6 +17,14 @@ The add box reads dates, times, repeats, priority and project from what you type
 
 `#Project` must start with a letter. Priority is `!1` to `!3`, or `!urgent`, `!high`, `!medium`. A bare time such as 15:30 needs "at" or a date next to it. Everything else stays in the title.
 
+## Notes
+
+- **Folders** nest with a slash, such as `Home/Garden`. Pick one in the list to rename or move it with everything inside. The line under a note changes its folder and tags.
+- **Links:** type `[[` while editing to link another note. A note lists what links to it.
+- **Pictures and files:** paste, drop or use the paperclip, up to 20 MB each. Pictures show in the note and other files download. HEIC pictures only show in Safari. Removing one from a note does not delete it from the database.
+- **Diary** opens today's page in the `Diary` folder, and makes it the first time.
+- **Trash** keeps deleted notes until you restore them.
+
 ## Apple Calendar
 
 Settings, or Apple Calendar on the calendar page, makes a private link.

@@ -6,6 +6,7 @@ import { addDays, toICS } from "../lib/calendar";
 import { dateIn, sha256, signOwner } from "../lib/token";
 import { createServer, type Backend } from "../mcp/server";
 import { api, internal } from "./_generated/api";
+import { MAX_FILE } from "./files";
 import { httpAction, type ActionCtx } from "./_generated/server";
 
 const refuse = (status: number, message: string, headers: Record<string, string> = {}) =>
@@ -39,7 +40,7 @@ const mcp = httpAction(async (ctx, request) => {
 
 const queries = { snapshot: api.web.snapshot, note: api.notes.get, notes: api.notes.find, events: api.events.find, event: api.events.get, feeds: api.feeds.list };
 const mutations = {
-  createTasks: api.tasks.create, updateTasks: api.tasks.update, createNote: api.notes.create, updateNote: api.notes.update,
+  createTasks: api.tasks.create, updateTasks: api.tasks.update, createNote: api.notes.create, updateNote: api.notes.update, moveFolder: api.notes.moveFolder,
   createEvents: api.events.create, updateEvents: api.events.update, setTrashed: api.workspace.setTrashed, createFeed: api.feeds.create, revokeFeed: api.feeds.revoke,
 };
 const own = <T extends object>(from: T, key: unknown) => (typeof key === "string" && Object.hasOwn(from, key) ? from[key as keyof T] : undefined);
@@ -68,6 +69,33 @@ const web = httpAction(async (ctx, request) => {
   }
 });
 
+/** Images and files in notes. The same tokens as everything else; the owner is checked by the functions called. */
+const upload = httpAction(async (ctx, request) => {
+  const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+  const token = await authenticate(ctx, request);
+  if (!token) return json(401, { error: "Signed out" });
+  const bytes = await request.arrayBuffer();
+  if (!bytes.byteLength) return json(400, { error: "This file is empty" });
+  if (bytes.byteLength > MAX_FILE) return json(413, { error: "Files can be at most 20 MB" });
+  const type = request.headers.get("content-type") ?? "application/octet-stream";
+  let name = "file";
+  try { name = decodeURIComponent(request.headers.get("x-file-name") ?? "file"); } catch { /* keep the default */ }
+  const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const db = await connect(token.subject), known = await db.query(api.files.byHash, { hash });
+  if (known) return json(200, { value: known });
+  const storageId = await ctx.storage.store(new Blob([bytes], { type }));
+  try { return json(200, { value: await db.mutation(api.files.add, { storageId, name, type, hash }) }); }
+  catch (cause) { await ctx.storage.delete(storageId); console.error("[luma] upload failed", cause); return json(500, { error: "Luma could not keep this file." }); }
+});
+const download = httpAction(async (ctx, request) => {
+  const token = await authenticate(ctx, request);
+  if (!token) return new Response("Signed out", { status: 401 });
+  const file = await (await connect(token.subject)).query(api.files.get, { id: new URL(request.url).pathname.split("/").pop()! });
+  const blob = file && (await ctx.storage.get(file.storageId));
+  if (!blob) return new Response("Not found", { status: 404 });
+  return new Response(blob, { headers: { "content-type": file.type, "x-file-name": encodeURIComponent(file.name), "cache-control": "private, no-store" } });
+});
+
 /** A calendar file for Apple Calendar and others. They cannot send a token, so the secret is in the link; it can only read the calendar. */
 const feed = httpAction(async (ctx, request) => {
   const missing = () => new Response("Not found", { status: 404 });
@@ -84,5 +112,7 @@ const feed = httpAction(async (ctx, request) => {
 const http = httpRouter();
 for (const method of ["GET", "POST", "DELETE"] as const) http.route({ path: "/mcp", method, handler: mcp });
 http.route({ path: "/app", method: "POST", handler: web });
+http.route({ path: "/files", method: "POST", handler: upload });
+http.route({ pathPrefix: "/files/", method: "GET", handler: download });
 http.route({ pathPrefix: "/feed/", method: "GET", handler: feed });
 export default http;

@@ -10,6 +10,7 @@
 
 import type * as events from "../events.js";
 import type * as feeds from "../feeds.js";
+import type * as files from "../files.js";
 import type * as http from "../http.js";
 import type * as maintenance from "../maintenance.js";
 import type * as model from "../model.js";
@@ -28,6 +29,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   events: typeof events;
   feeds: typeof feeds;
+  files: typeof files;
   http: typeof http;
   maintenance: typeof maintenance;
   model: typeof model;

@@ -11,7 +11,17 @@ export const useTopDialog = () => useSyncExternalStore((run) => { watchers.add(r
 /** A native dialog: focus stays inside, and Escape asks to close. */
 export function Dialog({ title, onClose, children, side = false }: { title: string; onClose: () => void; children: ReactNode; side?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); setOpen([...open, d]); return () => { setOpen(open.filter((x) => x !== d)); d.close(); }; }, []);
+  useEffect(() => {
+    const d = ref.current!, before = document.activeElement;
+    if (!d.open) d.showModal();
+    // React's autoFocus runs before the dialog is showing, when nothing in it can take focus yet.
+    d.querySelector<HTMLElement>("[data-focus]")?.focus();
+    setOpen([...open, d]);
+    return () => {
+      setOpen(open.filter((x) => x !== d)); d.close();
+      if (before instanceof HTMLElement && before.isConnected && (!document.activeElement || document.activeElement === document.body)) before.focus({ preventScroll: true });
+    };
+  }, []);
   return <dialog ref={ref} className={side ? "dialog side" : "dialog"} aria-label={title}
     // Browsers let a page refuse only some Escapes before closing the dialog anyway, so take the key before they see it.
     onKeyDown={(e) => { if (e.key === "Escape" && !e.nativeEvent.isComposing) { e.preventDefault(); onClose(); } }} onCancel={(e) => { e.preventDefault(); onClose(); }}

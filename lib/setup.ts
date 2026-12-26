@@ -13,9 +13,9 @@ export const SESSION = "luma_session";
 export const TOKEN = /^luma_[A-Za-z0-9_-]{43}$/;
 
 /** Another website must not be able to act through a signed-in browser. */
-export function sameOrigin(request: Request) {
+export function sameOrigin(request: Request, type = "application/json") {
   const origin = request.headers.get("origin"), host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
-  try { return !!origin && new URL(origin).host === host && (request.headers.get("content-type") ?? "").startsWith("application/json"); } catch { return false; }
+  try { return !!origin && new URL(origin).host === host && (request.headers.get("content-type") ?? "").startsWith(type); } catch { return false; }
 }
 export const callBackend = (token: string, body: string) =>
   fetch(`${siteUrl()}/app`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(20_000) });

@@ -73,6 +73,7 @@ export default defineSchema({
     body: v.string(), // Markdown; sanitize when rendering
     folder: v.optional(v.string()),
     tags: v.array(v.string()),
+    pinned: v.optional(v.boolean()),
     trashedAt: v.optional(v.number()),
     updatedAt: v.number(),
     version: v.number(),
@@ -91,10 +92,22 @@ export default defineSchema({
     folder: v.optional(v.string()),
     tags: v.array(v.string()),
     preview: v.string(),
+    pinned: v.optional(v.boolean()),
+    links: v.optional(v.array(v.string())), // ids of notes its text links to
     trashedAt: v.optional(v.number()),
     updatedAt: v.number(),
     version: v.number(),
   }).index("by_owner", ["owner", "trashedAt", "updatedAt"]).index("by_note", ["noteId"]),
+
+  // Images and other files shown in notes. The bytes are in Convex file storage.
+  files: defineTable({
+    owner: v.string(),
+    storageId: v.id("_storage"),
+    name: v.string(),
+    type: v.string(),
+    size: v.number(),
+    hash: v.string(), // SHA-256, so adding the same file twice keeps one copy
+  }).index("by_owner", ["owner"]).index("by_hash", ["owner", "hash"]).index("by_storage", ["storageId"]),
 
   handoffs: defineTable({
     owner: v.string(),
