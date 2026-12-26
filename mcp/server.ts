@@ -12,6 +12,7 @@ export type Options = { backend: () => Promise<Backend>; today: () => string; ac
 
 const id = z.string().min(1);
 const day = z.string().describe("Calendar date, YYYY-MM-DD");
+const remindAt = z.string().describe("When to notify the user's phone, as local date and time YYYY-MM-DDTHH:MM. Moves along when dueDate moves");
 const requestId = z.string().max(200).optional().describe("Any unique string. Reuse it when retrying so nothing is created twice");
 const expectedVersion = z.number().int().optional().describe("Version you last read; the change is refused if the item has changed since");
 const taskFields = {
@@ -63,16 +64,17 @@ export function createServer({ backend, today, actor, onCall }: Options) {
     project: z.string().optional(), label: z.string().optional(), parentId: id.optional().describe("Only subtasks of this task"),
     dueFrom: day.optional(), dueTo: day.optional().describe("Inclusive. For overdue, use yesterday"), noDueDate: z.boolean().optional(),
     trashed: z.boolean().optional().describe("Look in the trash instead"), limit: z.number().int().min(1).max(200).optional().describe("Default 50"),
+    offset: z.number().int().min(0).optional().describe("Skip this many matches, to read past a truncated page"),
   }, (args, db) => db.query(api.tasks.find, args));
 
   tool("create_tasks", "write", "Create 1–50 tasks. All are created or none are.", {
-    tasks: z.array(z.object({ title: z.string(), ...taskFields, dueDate: day.optional(), recurrence: recurrence.optional(), project: z.string().optional(), parentId: id.optional().describe("Makes this a subtask") }).strict()).min(1).max(50), requestId,
+    tasks: z.array(z.object({ title: z.string(), ...taskFields, dueDate: day.optional(), remindAt: remindAt.optional(), recurrence: recurrence.optional(), project: z.string().optional(), parentId: id.optional().describe("Makes this a subtask") }).strict()).min(1).max(50), requestId,
   }, (args, db) => db.mutation(api.tasks.create, { ...args, actor: client() }));
 
   tool("update_tasks", "write", "Edit, reschedule, complete or reopen 1–50 tasks. All changes apply or none do. Omitted fields stay as they are; null clears a field. Setting status to done on a recurring task moves it to its next date and leaves it open.", {
     updates: z.array(z.object({
       id, title: z.string().optional(), status: z.enum(["todo", "in_progress", "done"]).optional(), ...taskFields,
-      dueDate: day.nullable().optional(), recurrence: recurrence.nullable().optional(), project: z.string().nullable().optional(), parentId: id.nullable().optional(), expectedVersion,
+      dueDate: day.nullable().optional(), remindAt: remindAt.nullable().optional(), recurrence: recurrence.nullable().optional(), project: z.string().nullable().optional(), parentId: id.nullable().optional(), expectedVersion,
     }).strict()).min(1).max(50),
   }, (args, db) => db.mutation(api.tasks.update, { ...args, actor: client(), today: today() }));
 

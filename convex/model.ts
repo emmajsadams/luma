@@ -42,6 +42,17 @@ export function date(value: string) {
     fail(`Invalid date "${value}": use a real calendar date as YYYY-MM-DD`);
   return value;
 }
+export function reminder(value: string) {
+  const [, day] = /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):[0-5]\d$/.exec(value) ?? [];
+  if (!day || new Date(`${day}T00:00:00Z`).toString() === "Invalid Date" || new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day)
+    fail(`Invalid reminder "${value}": use a real local date and time as YYYY-MM-DDTHH:MM, without a time zone`);
+  return value;
+}
+/** Moves a reminder by as many days as its due date moved, keeping the time. */
+export function shiftReminder(remindAt: string, from: string, to: string) {
+  const day = new Date(Date.parse(remindAt.slice(0, 10)) + Date.parse(to) - Date.parse(from));
+  return day.toISOString().slice(0, 10) + remindAt.slice(10);
+}
 export function checkVersion(doc: { version: number }, expected?: number) {
   if (expected !== undefined && doc.version !== expected)
     fail(`Conflict: this item is now version ${doc.version}, not ${expected}. Read it again, then reapply your change`);

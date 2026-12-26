@@ -15,6 +15,7 @@ export default defineSchema({
     status,
     priority: v.number(), // 1 urgent … 4 none
     dueDate: v.optional(v.string()), // date-only YYYY-MM-DD
+    remindAt: v.optional(v.string()), // YYYY-MM-DDTHH:MM on the owner's clock, wherever they are
     recurrence: v.optional(recurrence),
     project: v.optional(v.string()),
     labels: v.array(v.string()),
