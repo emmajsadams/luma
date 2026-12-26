@@ -1,7 +1,10 @@
+import { createHash } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
+import { basename } from "node:path";
 import { api } from "../convex/_generated/api";
+import type { Id } from "../convex/_generated/dataModel";
 import { fetchTodoist, planTodoist } from "../lib/import/todoist";
-import { planNotion } from "../lib/import/notion";
+import { linkedPaths, planNotion, relink } from "../lib/import/notion";
 import { localClient } from "../lib/local/client";
 import { ensureBackend } from "../lib/local/runtime";
 
@@ -31,11 +34,34 @@ if (source === "todoist") {
 } else if (source === "notion" && args[0] && !args[0].startsWith("--")) {
   const plan = planNotion(args[0]);
   try {
-    console.log(`${plan.pages.length} Notion pages`);
+    console.log(`${plan.pages.length} Notion pages, ${plan.files.length} images and files`);
     tally(plan.pages.map((p) => p.folder?.split("/")[0])); list(plan.warnings);
     if (apply) {
-      for (const { key, ...page } of plan.pages) await (await connect()).mutation(api.notes.create, { ...page, requestId: key, actor: "notion-import" });
-      console.log(`Imported. ${plan.pages.length} notes from Notion are in Luma.`);
+      const actor = "notion-import", ids = new Map<string, string>(), fresh: { id: string; version: number; page: (typeof plan.pages)[number] }[] = [];
+      for (const page of plan.pages) {
+        const made = await (await connect()).mutation(api.notes.create, { title: page.title, body: page.body, folder: page.folder, tags: page.tags, requestId: page.key, actor });
+        ids.set(page.path, `/notes?id=${made.id}`);
+        // Version 1 has never been edited. Anything newer is left as it is.
+        if (made.version === 1 && !made.trashed) fresh.push({ id: made.id, version: made.version, page });
+      }
+      const wanted = new Set(fresh.flatMap(({ page }) => linkedPaths(page)));
+      for (const path of plan.files.filter((f) => wanted.has(f.path))) {
+        const bytes = readFileSync(path.source), hash = createHash("sha256").update(bytes).digest("hex"), db = await connect();
+        let file = await db.query(api.files.byHash, { hash });
+        if (!file) {
+          const answer = await fetch(await db.mutation(api.files.uploadUrl, {}), { method: "POST", headers: { "content-type": path.type }, body: bytes });
+          if (!answer.ok) throw new Error(`Could not store ${path.path}. Run this again to continue.`);
+          file = await db.mutation(api.files.add, { storageId: ((await answer.json()) as { storageId: Id<"_storage"> }).storageId, name: basename(path.path), type: path.type, hash });
+        }
+        ids.set(path.path, `/files/${file.id}`);
+      }
+      // Links need every note to exist first, so they are filled in last.
+      let linked = 0;
+      for (const { id, version, page } of fresh) {
+        const body = relink(page, ids);
+        if (body !== page.body) { await (await connect()).mutation(api.notes.update, { id, body, expectedVersion: version, actor }); linked++; }
+      }
+      console.log(`Imported. ${ids.size ? plan.pages.length : 0} notes from Notion are in Luma; links or files were connected in ${linked}.`);
     }
   } finally { for (const dir of plan.temporary) rmSync(dir, { recursive: true, force: true }); }
 } else { console.error("Usage: pnpm luma:import todoist [--token-file F] [--skip-project NAME] [--apply]\n       pnpm luma:import notion EXPORT.zip [--apply]"); process.exit(1); }

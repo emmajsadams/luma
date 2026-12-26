@@ -22,7 +22,9 @@ Say "hand this off" in one client, then "continue where I left off" in another. 
 
 Works: tasks with projects, labels, priorities, due dates, recurrence, subtasks, note links and reminders; Markdown notes with folders and tags; search; trash and restore; handoffs; a change history by client.
 
-Not yet: attachments, sharing with other people, and databases. Events are Luma's own; it does not read your existing calendars. People use the same data in the [web app](web.md).
+Notes can also link to each other, and hold pictures and files, which only the web app can open for now.
+
+Not yet: sharing with other people, and databases. Events are Luma's own; it does not read your existing calendars. People use the same data in the [web app](web.md).
 
 ## Where data lives
 
@@ -35,7 +37,7 @@ Each deployment has its own signing key (`LUMA_JWKS`, `LUMA_SIGNING_KEY`). `CLER
     pnpm luma:install     # start at login, restart if it stops, back up nightly at 3:30
     pnpm luma:backup      # back up now
 
-Backups go to `~/Library/Application Support/Luma/backups`, and the newest 30 are kept. They are on the same disk, so they cover mistakes, not a dead drive; copy them elsewhere for that. To restore: `pnpm exec convex import --replace-all FILE.zip --env-file .luma/deploy.env`, which overwrites everything in Luma. Then run `pnpm luma:setup`; without it, notes from backups made before the web app existed stay missing from lists.
+Backups go to `~/Library/Application Support/Luma/backups`, and the newest 30 are kept. They are on the same disk, so they cover mistakes, not a dead drive; copy them elsewhere for that. To restore: `pnpm exec convex import --replace-all FILE.zip --env-file .luma/deploy.env`, which overwrites everything in Luma. Backups include pictures and files. Then run `pnpm luma:setup`; without it, notes from backups made before the web app existed stay missing from lists.
 
 ## Reaching it from other machines
 
@@ -53,6 +55,8 @@ To stop sharing: `tailscale serve --https=8447 off`.
 ## Importing
 
     pnpm luma:import todoist --token-file FILE --skip-project "Getting Started 👋"
-    pnpm luma:import notion EXPORT.zip     # Notion: Settings > Export all workspace content > Markdown & CSV
+    pnpm luma:import notion EXPORT.zip
 
-Both preview first; add `--apply` to write. Running one again adds only new items and never overwrites edits made in Luma. Todoist sections become labels. Completed tasks, comments and attachments are not imported, and the preview says what was left out.
+Both preview first; add `--apply` to write. Running one again adds only new items and never overwrites edits made in Luma. Todoist sections become labels. Completed tasks, comments and Todoist attachments are not imported, and the preview says what was left out.
+
+For Notion, use Settings > General > Export all workspace content, choose Markdown & CSV, and include databases, files and subfolders. Pages keep their nesting as folders, and links between pages, pictures and files keep working. A database becomes a folder with one note per row: its Tags become tags, and other properties go at the top of the note. A page with pages inside it goes in the folder with them. Notion comments, page history, icons and database views are not in the import; files over 20 MB are skipped and listed.

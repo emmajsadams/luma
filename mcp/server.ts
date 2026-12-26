@@ -89,14 +89,14 @@ export function createServer({ backend, today, timeZone, actor, onCall }: Option
     text: z.string().optional(), folder: z.string().optional().describe("Includes subfolders"), tag: z.string().optional(), trashed: z.boolean().optional(), limit: z.number().int().min(1).max(100).optional().describe("Default 20"),
   }, (args, db) => db.query(api.notes.find, args));
 
-  tool("get_note", "read", "Read one note in full.", { id }, (args, db) => db.query(api.notes.get, args));
+  tool("get_note", "read", "Read one note in full, with the notes that link to it. Images and files appear as /files/ links, which only the web app can open.", { id }, (args, db) => db.query(api.notes.get, args));
 
-  tool("create_note", "write", "Create a Markdown note.", {
+  tool("create_note", "write", "Create a Markdown note. Link to another note as [Its title](/notes?id=ITS_ID).", {
     title: z.string(), body: z.string().describe("Markdown"), folder: z.string().optional().describe("Path such as Work/Luma"), tags: z.array(z.string()).optional(), requestId,
   }, (args, db) => db.mutation(api.notes.create, { ...args, actor: client() }));
 
   tool("update_note", "write", "Edit a note. For the text use one of: append (add to the end), replace (swap one exact passage), or body (rewrite everything). Prefer append or replace.", {
-    id, title: z.string().optional(), folder: z.string().nullable().optional(), tags: z.array(z.string()).optional(), append: z.string().optional(),
+    id, title: z.string().optional(), folder: z.string().nullable().optional(), tags: z.array(z.string()).optional(), pinned: z.boolean().optional().describe("Keep at the top of the list"), append: z.string().optional(),
     replace: z.object({ old: z.string(), new: z.string() }).optional(), body: z.string().optional(), expectedVersion,
   }, (args, db) => db.mutation(api.notes.update, { ...args, actor: client() }));
 

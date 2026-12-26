@@ -35,7 +35,7 @@ async function backup() {
   while (Number(await admin("run", "maintenance:purgeEvals", JSON.stringify({ olderThanMs: 86_400_000 }))) > 0);
   mkdirSync(backups, { recursive: true, mode: 0o700 });
   const file = join(backups, `luma-${new Date().toISOString().replace(/[:.]/g, "-")}.zip`);
-  await admin("export", "--path", file);
+  await admin("export", "--include-file-storage", "--path", file);
   chmodSync(file, 0o600);
   if (statSync(file).size < 100) throw new Error(`Backup looks empty: ${file}`);
   const all = readdirSync(backups).filter((f) => /^luma-.*\.zip$/.test(f)).sort();

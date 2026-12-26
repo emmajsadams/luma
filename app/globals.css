@@ -172,14 +172,33 @@ main:focus { outline: none; }
 .now { position: absolute; left: 0; right: 0; height: 2px; background: var(--late); pointer-events: none; }
 
 /* Notes */
-.notes { display: grid; grid-template-columns: 310px minmax(0, 1fr); gap: 40px; align-items: start; }
+.notes { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 36px; align-items: start; }
 .note-list .search { width: 100%; margin-bottom: 12px; }
-.note-list li button { display: grid; justify-content: stretch; gap: 2px; width: 100%; padding: 12px; margin-bottom: 2px; border-color: transparent; background: none; text-align: left; }
-.note-list li button:hover { background: var(--raised); }
-.note-list li button[aria-current] { background: var(--wash); }
-.note-list li strong, .note-list li span { overflow: hidden; text-overflow: ellipsis; }
-.note-list li span { color: var(--soft); font-size: 14px; }
-.note-list li small { display: flex; align-items: center; gap: 6px; color: var(--soft); font-size: 13px; }
+.note-list .cards button { display: grid; justify-content: stretch; gap: 2px; width: 100%; padding: 12px; margin-bottom: 2px; border-color: transparent; background: none; text-align: left; }
+.note-list .cards button:hover { background: var(--raised); }
+.note-list .cards button[aria-current] { background: var(--wash); }
+.note-list .cards strong, .note-list .cards span { overflow: hidden; text-overflow: ellipsis; }
+.note-list .cards span { color: var(--soft); font-size: 14px; }
+.note-list .cards small { display: flex; align-items: center; gap: 6px; color: var(--soft); font-size: 13px; }
+.unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.note-list .page-head { gap: 8px; }
+.places { margin-bottom: 14px; } .places summary { display: none; }
+.folders ul ul { padding-left: 14px; }
+.folder { display: flex; align-items: center; }
+.folder button { min-height: 34px; padding: 0 8px; border-color: transparent; background: none; color: var(--soft); }
+.folder > button:last-child { flex: 1; min-width: 0; justify-content: flex-start; gap: 8px; border-radius: 8px; }
+.folder > button:last-child:hover { background: var(--raised); } .folder > button[aria-pressed="true"] { background: var(--wash); color: var(--ink); font-weight: 700; }
+.folder button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .folder small { margin-left: auto; font-weight: 400; }
+.twist { flex: none; width: 24px; } .folder button.twist { padding: 0; } .twist[aria-expanded="true"] svg { transform: rotate(90deg); }
+.where { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 8px; padding: 0 12px; overflow-wrap: anywhere; }
+.tag { padding: 0 7px; border-radius: 99px; background: var(--raised); }
+.note-list .cards strong svg { margin-right: 5px; vertical-align: -1px; color: var(--accent); } .note-list .cards small .tag { font-size: 12.5px; }
+.note header .icon[aria-pressed="true"] { color: var(--accent); }
+.attach { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 42px; min-height: 42px; border-radius: 10px; cursor: pointer; } .attach:hover { background: var(--raised); }
+.attach input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; } .attach:focus-within { outline: 2.5px solid var(--accent); outline-offset: 2px; }
+.note-about { margin-top: 28px; padding-top: 12px; border-top: 1px solid var(--line); } .note-about .link { justify-content: flex-start; gap: 7px; } .note-about .link svg + svg, .note-about .link svg:not(:first-child) { margin-left: 10px; }
+.note-about h2 { margin: 12px 4px 4px; } .note-about li { padding: 3px 4px; } .note-about a { color: var(--accent); }
+.prose img { max-width: 100%; height: auto; border-radius: 10px; }
 .note-pane { position: sticky; top: 34px; min-height: 60vh; }
 .note { display: flex; flex-direction: column; min-height: calc(100dvh - 130px); }
 .note > header { display: flex; align-items: center; gap: 6px; }
@@ -247,7 +266,7 @@ main:focus { outline: none; }
   .cell { min-height: 54px; align-items: center; } .cell .chip, .cell .rest { display: none; } .date { align-self: center; } .cell .dots { display: flex; gap: 3px; }
   .week-names { padding: 0 0 6px; text-align: center; }
   .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); } .dots .task-dot { background: none; border: 1.5px solid var(--soft); }
-  .notes { display: block; } .has-open .note-list, .notes:not(.has-open) .note-pane { display: none; } .note .back { display: inline-flex; } .note-pane { position: static; }
+  .notes { display: block; } .has-open .note-list, .notes:not(.has-open) .note-pane { display: none; } .note .back { display: inline-flex; } .places summary { display: list-item; padding: 8px 0; } .note-pane { position: static; }
   .toasts { bottom: calc(76px + env(safe-area-inset-bottom)); }
   input, textarea, select { font-size: 16px !important; } /* smaller text makes iPhones zoom in */
   .dialog.side { margin: auto; height: auto; }

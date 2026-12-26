@@ -1,21 +1,28 @@
 "use client";
-import { ArrowLeft, Eye, Folder, PenLine, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowLeft, BookHeart, Eye, Folder, Link2, Paperclip, PenLine, Pin, Plus, Search, Tag, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { drafts, editing, inTurn, push } from "../lib/drafts";
 import type { Note, NoteSummary } from "../lib/view";
+import { FolderDialog, foldersOf, FolderTree, inFolder, LinkDialog, OrganizeDialog, PinButton, TrashedNotes } from "./note-parts";
 import { CallError, useLuma } from "./provider";
 import { Loading } from "./tasks";
 import { Empty } from "./ui";
 
+const DIARY = "Diary";
+/** A link's words, with the characters that would end it escaped. */
+const words = (text: string) => text.replace(/[\\[\]]/g, "\\$&").replace(/\s+/g, " ").trim();
+
 export function NotesPage() {
-  const { data, call, attempt } = useLuma();
+  const { data, call, attempt, today } = useLuma();
   const router = useRouter(), openId = useSearchParams().get("id");
   const [search, setSearch] = useState("");
   const [found, setFound] = useState<{ text: string; ids: Set<string>; partial: boolean } | null>(null);
   const [folder, setFolder] = useState<string | null>(null);
+  const [view, setView] = useState<"notes" | "trash" | "rename">("notes");
   const text = search.trim();
   useEffect(() => {
     if (!text) return;
@@ -23,24 +30,42 @@ export function NotesPage() {
     return () => clearTimeout(timer);
   }, [text, call]);
   if (!data) return <Loading />;
-  const folders = [...new Set(data.notes.flatMap((n) => n.folder ?? []))].sort();
-  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
-  const list = data.notes.filter((n) => (folder === null || n.folder === folder || n.folder?.startsWith(`${folder}/`)) && (!text || (found?.text === text && found.ids.has(n.id)) || words.every((w) => `${n.title} ${n.preview} ${n.tags.join(" ")}`.toLowerCase().includes(w))))
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const terms = text.toLowerCase().split(/\s+/).filter(Boolean);
+  const list = data.notes.filter((n) => inFolder(n, folder) && (!text || (found?.text === text && found.ids.has(n.id)) || terms.every((w) => `${n.title} ${n.preview} ${n.tags.join(" ")}`.toLowerCase().includes(w))))
+    // A diary reads by date; everything else by what changed last.
+    .sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false) || (folder?.split("/").pop() === DIARY ? b.title.localeCompare(a.title) : b.updatedAt.localeCompare(a.updatedAt)));
+  async function openToday() {
+    const known = data!.notes.find((n) => n.folder === DIARY && n.title === today);
+    if (known) return router.push(`/notes?id=${known.id}`);
+    let made: { id: string; trashed: boolean } | undefined;
+    // The same request on every device, so two of them never start two pages for one day.
+    const ok = await attempt(async () => {
+      made = await call("createNote", { title: today, body: "", folder: DIARY, requestId: `diary:${today}` });
+      if (made!.trashed) await call("setTrashed", { type: "note", id: made!.id, trashed: false });
+    });
+    if (ok) router.push(`/notes?id=${made!.id}&write=1`);
+  }
   async function create() {
     let made: { id: string } | undefined;
     if (await attempt(async () => { made = await call("createNote", { title: "Untitled", body: "", ...(folder ? { folder } : {}), requestId: crypto.randomUUID() }); })) router.push(`/notes?id=${made!.id}&new=1`);
   }
   return <div className={openId ? "notes has-open" : "notes"}>
     <div className="note-list">
-      <header className="page-head"><h1>Notes</h1><button className="primary" onClick={() => void create()}><Plus size={17} />New note</button></header>
+      <header className="page-head"><h1>{view === "trash" ? "Trash" : "Notes"}</h1><button aria-label="Today’s diary" title="Today’s diary" onClick={() => void openToday()}><BookHeart size={16} />Diary</button><button className="primary" onClick={() => void create()}><Plus size={17} />New note</button></header>
       <label className="search"><Search size={16} aria-hidden /><input type="search" placeholder="Search notes" aria-label="Search notes" value={search} onChange={(e) => setSearch(e.target.value)} /></label>
-      {folders.length > 0 && <div className="tabs" role="group" aria-label="Folder"><button aria-pressed={folder === null} onClick={() => setFolder(null)}>All</button>{folders.map((f) => <button key={f} aria-pressed={folder === f} onClick={() => setFolder(f)}>{f}</button>)}</div>}
-      <ul>{list.map((n) => <li key={n.id}><button aria-current={n.id === openId ? "true" : undefined} onClick={() => router.push(`/notes?id=${n.id}`)}>
-        <strong>{n.title}</strong><span>{n.preview.replace(/[#*_>`~-]+/g, " ").replace(/\s+/g, " ").trim() || "Empty note"}</span>
-        <small>{new Date(n.updatedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}{n.folder && <><Folder size={12} />{n.folder}</>}</small></button></li>)}</ul>
+      <details className="places" open={typeof innerWidth === "undefined" || innerWidth > 760}><summary>{view === "trash" ? "Trash" : folder ?? "All notes"}</summary>
+        <FolderTree notes={data.notes} folder={view === "trash" ? "" : folder} onPick={(path) => { setFolder(path); setView("notes"); }} />
+        <div className="folder"><span className="twist" /><button aria-pressed={view === "trash"} onClick={() => setView("trash")}><Trash2 size={15} aria-hidden /><span>Trash</span></button></div>
+      </details>
+      {view === "trash" ? <TrashedNotes /> : <>
+      {folder && <p className="where"><strong>{folder}</strong><button className="link" onClick={() => setView("rename")}>Rename or move</button></p>}
+      <ul className="cards">{list.map((n) => <li key={n.id}><button aria-current={n.id === openId ? "true" : undefined} onClick={() => router.push(`/notes?id=${n.id}`)}>
+        <strong>{n.pinned && <Pin size={13} fill="currentColor" aria-label="Pinned" />}{n.title}</strong><span>{n.preview.replace(/!?\[((?:\\.|[^\]\\])*)\]\([^)]*\)?/g, (_, name: string) => name.replace(/\\(.)/g, "$1")).replace(/[#*_>`~-]+/g, " ").replace(/\s+/g, " ").trim() || "Empty note"}</span>
+        <small>{new Date(n.updatedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}{n.folder && n.folder !== folder && <><Folder size={12} />{n.folder}</>}{n.tags.slice(0, 3).map((t) => <span className="tag" key={t}>{t}</span>)}</small></button></li>)}</ul>
       {text && found?.text === text && found.partial && <p className="hint">Some long notes were not searched all the way through. Add another word to narrow it down.</p>}
       {!list.length && <Empty title={text ? "No notes match" : "No notes yet"}>{text ? undefined : "Write one here, or ask any connected AI to save one."}</Empty>}
+      </>}
+      {view === "rename" && folder && <FolderDialog folder={folder} onClose={() => setView("notes")} onMoved={setFolder} />}
     </div>
     <div className="note-pane">{openId ? <NoteEditor key={openId} id={openId} onClose={() => router.push("/notes")} /> : <Empty title="Pick a note to read">Or start a new one.</Empty>}</div>
   </div>;
@@ -50,10 +75,13 @@ type Status = "saved" | "typing" | "saving" | "failed";
 function NoteEditor({ id, onClose }: { id: string; onClose: () => void }) {
   const { call, attempt, toast, data } = useLuma();
   const router = useRouter();
-  const isNew = useSearchParams().get("new") === "1";
+  const params = useSearchParams(), isNew = params.get("new") === "1";
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  const [writing, setWriting] = useState(isNew);
+  const [writing, setWriting] = useState(isNew || params.get("write") === "1");
+  const [asking, setAsking] = useState<"organize" | "link" | null>(null);
+  const [adding, setAdding] = useState(0);
+  const area = useRef<HTMLTextAreaElement>(null);
   const [status, setStatus] = useState<Status>("saved");
   const [theirs, setTheirs] = useState<Note | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -140,13 +168,40 @@ function NoteEditor({ id, onClose }: { id: string; onClose: () => void }) {
     drafts.set(id, { base: state.current.base!, title: state.current.title, body: state.current.body });
     if (!state.current.blocked) setStatus("typing");
   };
+  /** Puts text where the cursor is, in place of the `before` characters before it. */
+  const insert = (text: string, before = 0) => {
+    const el = area.current, now = state.current.body, at = el ? el.selectionStart : now.length, end = el ? el.selectionEnd : now.length;
+    type({ body: now.slice(0, at - before) + text + now.slice(end) });
+    requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(at - before + text.length, at - before + text.length); });
+  };
+  async function add(files: File[]) {
+    setWriting(true);
+    for (const file of files) {
+      setAdding((n) => n + 1);
+      try {
+        const answer = await fetch("/api/files", { method: "POST", headers: { "content-type": file.type || "application/octet-stream", "x-file-name": encodeURIComponent(file.name) }, body: file });
+        const { value, error } = (await answer.json().catch(() => ({}))) as { value?: { id: string; name: string; type: string }; error?: string };
+        if (!value) throw new Error(error ?? "This file could not be added.");
+        if (state.current.left || state.current.blocked) throw new Error(`${file.name} was not added, because the note was closed or changed first.`);
+        insert(`${value.type.startsWith("image/") ? "!" : ""}[${words(value.name)}](/files/${value.id})\n`);
+      } catch (error) { toast(error instanceof TypeError ? "Can’t reach Luma, so the file was not added." : (error as Error).message, { bad: true }); }
+      finally { setAdding((n) => n - 1); }
+    }
+  }
+  const drop = (event: ClipboardEvent | DragEvent, from: DataTransfer | null) => { const files = [...(from?.files ?? [])]; if (files.length && !moving) { event.preventDefault(); void add(files); } };
+  /** Ticks a box in the text itself. */
+  const tick = (offset: number) => { const body = state.current.body, line = body.slice(offset).replace(/^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])/, (_, open: string, mark: string, close: string) => open + (mark === " " ? "x" : " ") + close); if (!moving && !state.current.blocked) type({ body: body.slice(0, offset) + line }); };
+  const card = data?.notes.find((n) => n.id === id), linkedFrom = data?.notes.filter((n) => n.id !== id && n.links?.includes(id)) ?? [];
   if (problem) return <Empty title="Couldn’t open this note">{problem}</Empty>;
   if (!ready) return <p className="loading" role="status">Loading…</p>;
   return <article className="note">
     <header>
       <button className="icon back" aria-label="Back to notes" onClick={onClose}><ArrowLeft size={19} /></button>
-      <span className={`save-state ${status}`} role="status">{{ saved: "Saved", typing: "Editing", saving: "Saving…", failed: "Not saved yet" }[status]}</span>
+      <span className={`save-state ${status}`} role="status">{{ saved: "Saved", typing: "Editing", saving: "Saving…", failed: "Not saved yet" }[status]}{adding > 0 && " · Adding file…"}</span>
+      {writing && <><button className="icon" aria-label="Link to a note" onClick={() => setAsking("link")}><Link2 size={17} /></button>
+        <label className="icon attach" title="Add a picture or file"><Paperclip size={17} aria-hidden /><input type="file" multiple aria-label="Add a picture or file" disabled={moving} onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ""; }} /></label></>}
       <button onClick={() => setWriting(!writing)}>{writing ? <Eye size={16} /> : <PenLine size={16} />}{writing ? "Read" : "Edit"}</button>
+      {card && <PinButton note={card} />}
       <button className="icon" aria-label="Move note to trash" onClick={async () => { await save(); if (await attempt(() => call("setTrashed", { type: "note", id, trashed: true }))) { drafts.delete(id); onClose(); toast(`Moved to trash: ${title}`, { action: { label: "Undo", run: () => void attempt(() => call("setTrashed", { type: "note", id, trashed: false })) } }); } }}><Trash2 size={17} /></button>
     </header>
     {theirs && <div className="clash" role="alert"><p>This note was also changed somewhere else. Your version isn’t saved yet.</p>
@@ -155,13 +210,31 @@ function NoteEditor({ id, onClose }: { id: string; onClose: () => void }) {
     {gone && <div className="clash" role="alert"><p>This note was moved to trash somewhere else. Your latest text isn’t saved.</p>
       <button className="danger" disabled={moving} onClick={() => { drafts.delete(id); onClose(); }}>Discard my text</button>
       <button className="primary" disabled={moving} onClick={() => void saveAsNew()}>Save as a new note</button></div>}
-    {!writing ? <h1 className="note-title">{title}</h1> : <input className="note-title" aria-label="Note title" readOnly={moving} value={title} maxLength={500} autoFocus={isNew} onFocus={(e) => { if (isNew && title === "Untitled") e.target.select(); }} onChange={(e) => type({ title: e.target.value })} />}
-    {writing ? <textarea aria-label="Note text" readOnly={moving} value={body} placeholder="Write in Markdown…" onChange={(e) => type({ body: e.target.value })} />
+    {!writing ? <h1 className="note-title">{title}</h1> : <><h1 className="unseen">{title}</h1><input className="note-title" aria-label="Note title" readOnly={moving} value={title} maxLength={500} autoFocus={isNew} onFocus={(e) => { if (isNew && title === "Untitled") e.target.select(); }} onChange={(e) => type({ title: e.target.value })} /></>}
+    {writing ? <textarea ref={area} aria-label="Note text" readOnly={moving} value={body} placeholder="Write in Markdown. Type [[ to link a note, or paste a picture." onPaste={(e) => drop(e, e.clipboardData)} onDragOver={(e) => e.preventDefault()} onDrop={(e) => drop(e, e.dataTransfer)}
+        onChange={(e) => { type({ body: e.target.value }); if ((e.nativeEvent as InputEvent).data === "[" && e.target.value.slice(0, e.target.selectionStart).endsWith("[[")) setAsking("link"); }} />
       : <div className="prose">{body.trim() ? <Markdown remarkPlugins={[remarkGfm]} components={{
-          a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>,
-          input: ({ checked }) => <input type="checkbox" checked={!!checked} disabled readOnly aria-label={checked ? "Done" : "Not done"} />,
+          a: ({ href, children }) => (href?.startsWith("/notes?id=") ? <Link href={href}>{children}</Link> : <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>),
+          li: ({ node, children, className }) => <li className={className} onClick={(e) => { if (e.target instanceof HTMLInputElement && e.target.closest("li") === e.currentTarget && node?.position?.start.offset !== undefined) tick(node.position.start.offset); }}>{children}</li>,
+          input: ({ checked }) => <input type="checkbox" checked={!!checked} readOnly aria-label={checked ? "Done" : "Not done"} />,
           // Loading an outside picture would tell its server the note was opened.
-          img: ({ src, alt }) => <a href={typeof src === "string" ? src : undefined} target="_blank" rel="noreferrer noopener">{alt || "Picture"}</a>,
+          img: ({ src, alt }) => (typeof src === "string" && /^\/files\/[a-z0-9]+$/.test(src)) ? <Picture src={src} alt={alt ?? ""} /> : <a href={typeof src === "string" ? src : undefined} target="_blank" rel="noreferrer noopener">{alt || "Picture"}</a>,
         }}>{body}</Markdown> : <button className="link" onClick={() => setWriting(true)}>This note is empty. Start writing</button>}</div>}
+    {card && <footer className="note-about">
+      <button className="link" onClick={() => setAsking("organize")}><Folder size={14} />{card.folder ?? "No folder"}{card.tags.length > 0 && <><Tag size={14} />{card.tags.join(", ")}</>}</button>
+      {linkedFrom.length > 0 && <div><h2>Linked from</h2><ul>{linkedFrom.map((n) => <li key={n.id}><Link href={`/notes?id=${n.id}`}>{n.title}</Link></li>)}</ul></div>}
+    </footer>}
+    {asking === "organize" && card && <OrganizeDialog note={card} folders={foldersOf(data?.notes ?? [])} onClose={() => setAsking(null)} />}
+    {asking === "link" && <LinkDialog notes={(data?.notes ?? []).filter((n) => n.id !== id)} onClose={() => setAsking(null)} onPick={(n) => {
+      setAsking(null);
+      const el = area.current; insert(`[${words(n.title)}](/notes?id=${n.id})`, el && state.current.body.slice(0, el.selectionStart).endsWith("[[") ? 2 : 0);
+    }} />}
   </article>;
+}
+
+/** A picture kept in Luma. Some kinds, such as HEIC, only show in Safari; elsewhere it becomes a link to download. */
+function Picture({ src, alt }: { src: string; alt: string }) {
+  const [failed, setFailed] = useState(false);
+  // eslint-disable-next-line @next/next/no-img-element -- private, so it can't go through the image optimizer
+  return failed ? <a href={src} target="_blank" rel="noreferrer noopener">{alt || "Picture"}</a> : <img src={src} alt={alt} loading="lazy" onError={() => setFailed(true)} />;
 }

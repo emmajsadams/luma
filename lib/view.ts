@@ -2,8 +2,8 @@ import { addDays, daysBetween, instants } from "./calendar";
 
 export type Recurrence = { every: number; unit: "day" | "weekday" | "week" | "month" | "year"; until?: string };
 export type Task = { id: string; title: string; description: string; status: "todo" | "in_progress" | "done"; priority: number; dueDate: string | null; remindAt: string | null; recurrence: Recurrence | null; project: string | null; labels: string[]; parentId: string | null; version: number };
-export type NoteSummary = { id: string; title: string; folder: string | null; tags: string[]; preview: string; updatedAt: string; version: number };
-export type Note = Omit<NoteSummary, "preview"> & { body: string };
+export type NoteSummary = { id: string; title: string; folder: string | null; tags: string[]; preview: string; updatedAt: string; version: number; pinned?: boolean; trashed?: boolean; links?: string[] };
+export type Note = Omit<NoteSummary, "preview" | "links"> & { body: string };
 export type Event = { id: string; title: string; description: string; location: string; allDay: boolean; start: string; end: string; timeZone: string; recurrence: Recurrence | null; version: number; series: { start: string; end: string } | null };
 export type Snapshot = { stamp: string; tasks: Task[]; done: Task[]; notes: NoteSummary[] };
 

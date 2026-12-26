@@ -7,16 +7,18 @@ import { checkVersion, fail, getOwned, list as strings, log, requireOwner, text 
 const MAX_BODY = 500_000;
 export const summary = (n: Doc<"notes">) => ({
   id: n._id, title: n.title, folder: n.folder ?? null, tags: n.tags, preview: n.body.slice(0, 200),
-  updatedAt: new Date(n.updatedAt).toISOString(), version: n.version, trashed: n.trashedAt !== undefined,
+  updatedAt: new Date(n.updatedAt).toISOString(), version: n.version, trashed: n.trashedAt !== undefined, pinned: n.pinned ?? false,
 });
 export const cardView = (c: Doc<"noteCards">) => ({
   id: c.noteId, title: c.title, folder: c.folder ?? null, tags: c.tags, preview: c.preview,
-  updatedAt: new Date(c.updatedAt).toISOString(), version: c.version, trashed: c.trashedAt !== undefined,
+  updatedAt: new Date(c.updatedAt).toISOString(), version: c.version, trashed: c.trashedAt !== undefined, pinned: c.pinned ?? false,
 });
+/** Notes link to each other as [Title](/notes?id=ID). */
+const linksIn = (body: string) => [...new Set([...body.matchAll(/\/notes\?id=([a-z0-9]{20,40})/g)].map((m) => m[1]))].slice(0, 500);
 /** Call after every change to a note, so lists show it. */
 export async function syncCard(ctx: MutationCtx, id: Id<"notes">) {
   const note = (await ctx.db.get(id))!, old = await ctx.db.query("noteCards").withIndex("by_note", (q) => q.eq("noteId", id)).unique();
-  const card = { owner: note.owner, noteId: id, title: note.title, folder: note.folder, tags: note.tags, preview: note.body.slice(0, 200), trashedAt: note.trashedAt, updatedAt: note.updatedAt, version: note.version };
+  const card = { owner: note.owner, noteId: id, title: note.title, folder: note.folder, tags: note.tags, preview: note.body.slice(0, 200), pinned: note.pinned, links: linksIn(note.body), trashedAt: note.trashedAt, updatedAt: note.updatedAt, version: note.version };
   if (old) await ctx.db.replace(old._id, card); else await ctx.db.insert("noteCards", card);
 }
 const searchable = (n: Pick<Doc<"notes">, "title" | "body" | "folder" | "tags">) => [n.title, n.folder, ...n.tags, n.body].filter(Boolean).join("\n");
@@ -52,9 +54,12 @@ export const find = query({
   },
 });
 export const get = query({ args: { id: v.string() }, handler: async (ctx, { id }) => {
-  const note = await getOwned(ctx, await requireOwner(ctx), "notes", id);
-  return { ...summary(note), preview: undefined, body: note.body };
+  const owner = await requireOwner(ctx), note = await getOwned(ctx, owner, "notes", id);
+  const cards = await ctx.db.query("noteCards").withIndex("by_owner", (q) => q.eq("owner", owner).eq("trashedAt", undefined)).take(5000);
+  return { ...summary(note), preview: undefined, body: note.body, linkedFrom: cards.filter((c) => c.noteId !== note._id && c.links?.includes(note._id)).map((c) => ({ id: c.noteId, title: c.title })) };
 }});
+/** "Work / Luma/" and "Work/Luma" are the same folder. */
+const folderPath = (value: string) => text(value.split("/").map((part) => part.trim()).filter(Boolean).join("/"), "Folder", 300);
 export const create = mutation({
   args: { title: v.string(), body: v.string(), folder: v.optional(v.string()), tags: v.optional(v.array(v.string())), actor: v.optional(v.string()), requestId: v.optional(v.string()) },
   handler: async (ctx, args) => {
@@ -64,7 +69,7 @@ export const create = mutation({
       if (prior) return summary(prior);
     }
     if (args.body.length > MAX_BODY) fail(`Body must be at most ${MAX_BODY} characters`);
-    const fields = { title: text(args.title, "Title", 500), body: args.body, folder: args.folder && text(args.folder, "Folder", 300), tags: strings(args.tags, "Tag", 100) };
+    const fields = { title: text(args.title, "Title", 500), body: args.body, folder: args.folder ? folderPath(args.folder) : undefined, tags: strings(args.tags, "Tag", 100) };
     const id = await ctx.db.insert("notes", { ...fields, owner, updatedAt: Date.now(), version: 1, requestKey: args.requestId, searchText: searchable(fields) });
     const note = (await ctx.db.get(id))!;
     await syncCard(ctx, id);
@@ -74,7 +79,7 @@ export const create = mutation({
 });
 export const update = mutation({
   args: {
-    id: v.string(), title: v.optional(v.string()), folder: v.optional(v.union(v.string(), v.null())), tags: v.optional(v.array(v.string())),
+    id: v.string(), title: v.optional(v.string()), folder: v.optional(v.union(v.string(), v.null())), tags: v.optional(v.array(v.string())), pinned: v.optional(v.boolean()),
     body: v.optional(v.string()), append: v.optional(v.string()), replace: v.optional(v.object({ old: v.string(), new: v.string() })),
     expectedVersion: v.optional(v.number()), actor: v.optional(v.string()),
   },
@@ -85,8 +90,9 @@ export const update = mutation({
     if ([args.body, args.append, args.replace].filter((x) => x !== undefined).length > 1) fail("Use only one of body, append or replace");
     const change: Partial<Doc<"notes">> = {};
     if (args.title !== undefined) change.title = text(args.title, "Title", 500);
-    if (args.folder !== undefined) change.folder = args.folder === null ? undefined : text(args.folder, "Folder", 300);
+    if (args.folder !== undefined) change.folder = args.folder === null ? undefined : folderPath(args.folder);
     if (args.tags !== undefined) change.tags = strings(args.tags, "Tag", 100);
+    if (args.pinned !== undefined) change.pinned = args.pinned || undefined;
     if (args.body !== undefined) change.body = args.body;
     if (args.append !== undefined) change.body = note.body ? `${note.body.replace(/\n+$/, "")}\n\n${args.append}` : args.append;
     if (args.replace) {
@@ -97,9 +103,27 @@ export const update = mutation({
     if (!Object.keys(change).length) fail("Nothing to change");
     if ((change.body?.length ?? 0) > MAX_BODY) fail(`Body must be at most ${MAX_BODY} characters`);
     const next = { ...note, ...change };
-    await ctx.db.patch(note._id, { ...change, searchText: searchable(next), updatedAt: Date.now(), version: note.version + 1 });
+    await ctx.db.patch(note._id, { ...change, searchText: searchable(next), ...(change.title !== undefined || change.body !== undefined ? { updatedAt: Date.now() } : {}), version: note.version + 1 });
     await syncCard(ctx, note._id);
     await log(ctx, owner, args.actor, "note.updated", next);
     return summary((await ctx.db.get(note._id))!);
   },
 });
+/** Renames or moves a folder with everything in it. Large folders take several calls: repeat while `more` is true. */
+export const moveFolder = mutation({ args: { from: v.string(), to: v.union(v.string(), v.null()), actor: v.optional(v.string()) }, handler: async (ctx, args) => {
+  const owner = await requireOwner(ctx), from = folderPath(args.from), to = args.to === null ? null : folderPath(args.to);
+  if (to === from) return { moved: 0, more: false };
+  if (to?.startsWith(`${from}/`)) fail("A folder cannot be moved into itself");
+  const cards = (await ctx.db.query("noteCards").withIndex("by_owner", (q) => q.eq("owner", owner)).take(5000)).filter((c) => c.folder === from || c.folder?.startsWith(`${from}/`));
+  let moved = 0, size = 0;
+  for (const card of cards) {
+    if (moved === 200 || size > 1_500_000) return { moved, more: true }; // well inside what one Convex call may read and write
+    const note = (await ctx.db.get(card.noteId))!, folder = [to, card.folder!.slice(from.length + 1)].filter(Boolean).join("/") || undefined;
+    if (folder && folder.length > 300) fail("Folder must be at most 300 characters");
+    await ctx.db.patch(note._id, { folder, searchText: searchable({ ...note, folder }), version: note.version + 1 });
+    await syncCard(ctx, note._id);
+    if (!moved) await log(ctx, owner, args.actor, "folder.moved", { _id: note._id, title: `${from} to ${to ?? "no folder"}` });
+    moved++; size += note.searchText.length;
+  }
+  return { moved, more: false };
+}});

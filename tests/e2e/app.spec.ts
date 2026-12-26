@@ -106,6 +106,98 @@ test("notes save themselves, and a clash asks instead of overwriting", async ({ 
 });
 });
 
+test.describe("organizing notes", () => {
+  // Filing a note elsewhere while it is open can make its next save start from an older version, which sorts itself out.
+  test.use({ expectedError: /status of 409/ });
+  type Note = { title: string; body: string; folder: string | null; tags: string[] };
+  const wide = async (page: import("@playwright/test").Page) => { const places = page.locator(".places"); if ((await places.getAttribute("open")) === null) await places.locator("summary").click(); };
+  test("folders, tags, pins and trash", async ({ page, device }) => {
+    await device.call("createNote", { title: "Tide times", body: "", folder: "Travel/Coast" });
+    const { id } = await device.call<{ id: string }>("createNote", { title: "Paint", body: "Sage", folder: "Home" });
+    await page.goto("/notes"); await wide(page);
+    const tree = page.getByRole("navigation", { name: "Folders" });
+    await expect(tree.getByRole("button", { name: "Coast" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Open Travel" }).click();
+    await tree.getByRole("button", { name: "Coast 1" }).click();
+    await expect(page.locator(".cards strong")).toHaveText(["Tide times"]);
+    await page.getByRole("button", { name: "Rename or move" }).click();
+    await page.getByLabel("Folder", { exact: true }).fill("Trips/Sea");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(tree.getByRole("button", { name: "Sea 1" })).toHaveAttribute("aria-pressed", "true");
+    await fits(page);
+
+    await page.goto(`/notes?id=${id}`);
+    await page.getByRole("button", { name: "Home", exact: true }).last().click();
+    await page.getByLabel("Folder", { exact: true }).fill("Home/Walls");
+    await page.getByRole("textbox", { name: "Tags" }).fill("paint, green");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.locator(".note-about")).toContainText("paint, green");
+    expect(await device.call<Note>("note", { id })).toMatchObject({ folder: "Home/Walls", tags: ["paint", "green"], body: "Sage" });
+    await page.getByRole("button", { name: "Keep at the top" }).click();
+    await expect(page.getByRole("button", { name: "Keep at the top" })).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: "Move note to trash" }).click();
+    await wide(page);
+    await page.getByRole("button", { name: "Trash", exact: true }).click();
+    await page.getByRole("button", { name: "Restore Paint" }).click();
+    await expect(page.getByText("The trash is empty")).toBeVisible();
+    expect((await device.call<Note>("note", { id })).title).toBe("Paint");
+  });
+  test("link notes, and tick a box while reading", async ({ page, device }) => {
+    const { id: target } = await device.call<{ id: string }>("createNote", { title: "Packing [short]", body: "Coat" });
+    const { id } = await device.call<{ id: string }>("createNote", { title: "Trip", body: "- [ ] Book\n  - [ ] Pay\n- [x] Ask\n\nSee " });
+    await page.goto(`/notes?id=${id}`);
+    await page.locator(".prose input").nth(1).click();
+    await expect.poll(async () => (await device.call<Note>("note", { id })).body).toContain("- [ ] Book\n  - [x] Pay\n- [x] Ask");
+    await page.getByRole("button", { name: "Edit" }).click();
+    const text = page.getByLabel("Note text");
+    await text.evaluate((el: HTMLTextAreaElement) => { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }); await text.pressSequentially("[[");
+    await page.getByLabel("Find a note to link to").fill("pack");
+    await page.keyboard.press("Enter");
+    await expect(text).toHaveValue(new RegExp(`See \\[Packing \\\\\\[short\\\\\\]\\]\\(/notes\\?id=${target}\\)$`));
+    await expect(page.locator(".save-state")).toHaveText("Saved");
+    await page.getByRole("button", { name: "Read" }).click();
+    await page.locator(".prose").getByRole("link", { name: "Packing [short]" }).click();
+    await expect(page.locator(".prose")).toHaveText("Coat");
+    await page.locator(".note-about").getByRole("link", { name: "Trip" }).click();
+    await expect(page.locator(".note-title")).toHaveText("Trip");
+    await fits(page);
+  });
+  test("a diary page for today is made once", async ({ page, device }) => {
+    await page.goto("/notes");
+    await page.getByRole("button", { name: "Today’s diary" }).click();
+    await page.getByLabel("Note text").fill("Rain. Tea.");
+    await expect(page.locator(".save-state")).toHaveText("Saved");
+    await page.goto("/notes");
+    await page.getByRole("button", { name: "Today’s diary" }).click();
+    await expect(page.locator(".prose")).toHaveText("Rain. Tea.");
+    expect((await device.call<{ notes: Note[] }>("notes", { folder: "Diary" })).notes).toMatchObject([{ title: today() }]);
+  });
+});
+
+test.describe("files in notes", () => {
+  test.use({ expectedError: /status of 409/ });
+  test("a picture shows for its owner only, and a page never runs", async ({ page, device, request }) => {
+    const { id } = await device.call<{ id: string }>("createNote", { title: "Photos", body: "Start" });
+    await page.goto(`/notes?id=${id}`);
+    await page.getByRole("button", { name: "Edit" }).click();
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+    await page.getByLabel("Add a picture or file").setInputFiles([{ name: "sea [1].png", mimeType: "image/png", buffer: png }, { name: "page.html", mimeType: "text/html", buffer: Buffer.from("<script>parent.pwned=1</script>") }]);
+    await expect(page.getByLabel("Note text")).toHaveValue(/!\[sea \\\[1\\\]\.png\]\(\/files\/\w+\)\n\[page\.html\]\(\/files\/\w+\)/);
+    await expect(page.locator(".save-state")).toHaveText("Saved");
+    await page.getByRole("button", { name: "Read" }).click();
+    const picture = page.locator(".prose img");
+    await expect.poll(() => picture.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(1);
+    const src = (await picture.getAttribute("src"))!, html = (await page.getByRole("link", { name: "page.html" }).getAttribute("href"))!;
+    expect((await request.get(src, { maxRedirects: 0 })).status()).not.toBe(200); // not signed in
+    const file = await page.context().request.get(html);
+    expect(file.headers()).toMatchObject({ "content-disposition": expect.stringContaining("attachment"), "content-security-policy": expect.stringContaining("sandbox"), "x-content-type-options": "nosniff" });
+    expect(await (await page.context().request.get(src)).body()).toEqual(png);
+    expect((await page.context().request.post("/api/files", { data: png, headers: { origin: "https://evil.test", "content-type": "image/png" } })).status()).toBe(403);
+    const big = await page.context().request.post("/api/files", { data: Buffer.alloc(12_000_000, 7), headers: { origin: "http://127.0.0.1:3101", "content-type": "application/octet-stream", "x-file-name": "big.bin" } });
+    expect((await big.json()).value.size).toBe(12_000_000); // not cut short on the way
+  });
+});
+
 test.describe("offline", () => {
   // 409: a closing tab's last save can arrive without an answer. The next tab tries again, finds its own text, and goes on.
   test.use({ expectedError: /status of (502|409)/ });
@@ -290,6 +382,9 @@ test("signing out and foreign requests are refused", async ({ page, device, play
   await expect(page.getByRole("button", { name: "Sign in" })).toBeEnabled();
 });
 
+test("every page carries the security headers", async ({ page }) => {
+  for (const path of ["/", "/notes", "/sign-in"]) expect((await page.goto(path))!.headers()).toMatchObject({ "content-security-policy": expect.stringContaining("frame-ancestors 'none'"), "x-content-type-options": "nosniff" });
+});
 test("the bundled fonts load", async ({ page }) => {
   await page.goto("/");
   // The families come from the page's own styles, so a wrong name there fails too.
@@ -307,8 +402,10 @@ test("looks right with a full day", async ({ page, device }) => {
     { title: "Standup", start: `${on(-7)}T09:30`, end: `${on(-7)}T09:45`, recurrence: { every: 1, unit: "weekday" } }, { title: "Lunch with Rei", start: `${day}T12:30`, end: `${day}T13:30`, location: "Noodle bar" },
     { title: "Design review", start: `${day}T13:00`, end: `${day}T14:30` }, { title: "Coast trip", start: on(3), end: on(5) }, { title: "Planetarium", start: `${on(1)}T19:00`, end: `${on(1)}T21:00` },
   ] });
+  await device.call("createNote", { title: "Tide times", folder: "Travel/Coast", tags: ["sea"], body: "High at noon." });
   await device.call("createNote", { title: "Trip ideas", folder: "Travel", body: "# Coast weekend\n\nTake the **early** train.\n\n- Lighthouse walk\n- Tide pools\n- [x] Ask about bikes\n- [ ] Book a room\n\n> Bring a warm coat." });
-  const { id } = await device.call<{ id: string }>("createNote", { title: "Paint colors", folder: "Home", body: "Sage for the kitchen, chalk white for the hall." });
+  const { id } = await device.call<{ id: string }>("createNote", { title: "Paint colors", folder: "Home", tags: ["paint", "someday"], body: "Sage for the kitchen, chalk white for the hall." });
+  await device.call("createNote", { title: "House", folder: "Home", body: `[Paint colors](/notes?id=${id})` });
   const shot = async (name: string) => { await fits(page); await page.screenshot({ path: `test-results/look/${test.info().project.name}-${name}.png` }); };
   for (const theme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: theme });
@@ -317,5 +414,9 @@ test("looks right with a full day", async ({ page, device }) => {
     await page.goto("/calendar"); await expect(page.locator(".agenda").getByText("Design review")).toBeVisible(); await shot(`${theme}-month`);
     await page.getByRole("button", { name: "Week", exact: true }).click(); await shot(`${theme}-week`);
     await page.goto(`/notes?id=${id}`); await expect(page.locator(".prose")).toBeVisible(); await shot(`${theme}-notes`);
+    await page.getByRole("button", { name: "Edit" }).click(); await shot(`${theme}-note-edit`);
+    await page.goto("/notes"); await expect(page.locator(".cards li")).toHaveCount(4);
+    if (test.info().project.name === "mobile") await page.locator(".places summary").click();
+    await page.getByRole("button", { name: "Open Travel" }).click(); await shot(`${theme}-note-list`);
   }
 });

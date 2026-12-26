@@ -8,6 +8,8 @@ export const purgeEvals = internalMutation({ args: { olderThanMs: v.number() }, 
   for (const table of ["tasks", "notes", "noteCards", "events", "calendarFeeds", "handoffs", "activity"] as const)
     for (const row of await ctx.db.query(table).withIndex("by_owner", (q) => q.gte("owner", "https://mcp.luma.invalid|eval-").lt("owner", "https://mcp.luma.invalid|eval.")).take(500))
       if (row._creationTime < cutoff) { await ctx.db.delete(row._id); deleted++; }
+  for (const file of await ctx.db.query("files").withIndex("by_owner", (q) => q.gte("owner", "https://mcp.luma.invalid|eval-").lt("owner", "https://mcp.luma.invalid|eval.")).take(100))
+    if (file._creationTime < cutoff) { await ctx.storage.delete(file.storageId); await ctx.db.delete(file._id); deleted++; }
   return deleted;
 }});
 /** Adds the list entry for notes saved before those existed. Safe to repeat; returns the next cursor, or null when done. */
