@@ -1,15 +1,16 @@
 import type { MetadataRoute } from "next";
+import { BRAND } from "../lib/brand";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "Luma",
-    short_name: "Luma",
-    description: "A little space for your tasks, thoughts, and time.",
+    name: BRAND,
+    short_name: BRAND,
+    description: "Tasks, notes and calendar, shared with your AI tools.",
     start_url: "/",
     scope: "/",
     display: "standalone",
-    background_color: "#f8f7f2",
-    theme_color: "#182b2a",
+    background_color: "#12111f",
+    theme_color: "#12111f",
     icons: [
       {
         src: "/icons/luma-192.png",

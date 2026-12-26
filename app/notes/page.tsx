@@ -1,3 +1,6 @@
-export default function Page() {
-  return <section className="intro"><h1>Notes</h1><p>Notes are not yet available. No sample or local data is shown.</p></section>;
-}
+import { Suspense } from "react";
+import { NotesPage } from "../../components/notes";
+import { Shell } from "../../components/shell";
+import { SetupMissing } from "../../components/setup-missing";
+import { setupAvailable } from "../../lib/setup";
+export default function Page() { return setupAvailable() ? <Shell><Suspense><NotesPage /></Suspense></Shell> : <SetupMissing />; }

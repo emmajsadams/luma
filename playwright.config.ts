@@ -17,9 +17,9 @@ export default defineConfig({
       use: { ...devices["iPhone 13"], defaultBrowserType: "chromium" },
     },
   ],
-  webServer: {
-    command: "pnpm start --hostname 127.0.0.1 --port 3100",
-    url: "http://127.0.0.1:3100",
-    reuseExistingServer: false,
-  },
+  // One copy without a backend, and one using this checkout's own test database (LUMA_PORT=3310 pnpm luma:setup).
+  webServer: [
+    { command: "pnpm start --hostname 127.0.0.1 --port 3100", url: "http://127.0.0.1:3100", env: { LUMA_SITE_URL: "" }, reuseExistingServer: false },
+    { command: "pnpm start --hostname 127.0.0.1 --port 3101", url: "http://127.0.0.1:3101/sign-in", env: { LUMA_SITE_URL: "http://127.0.0.1:3311" }, reuseExistingServer: false },
+  ],
 });

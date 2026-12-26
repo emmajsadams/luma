@@ -14,7 +14,7 @@ beforeEach(() => { db = convexTest(schema, modules); });
 
 async function connect(subject = "emma", name = "test-client") {
   const backend = (subject ? db.withIdentity({ subject, issuer: "https://t.test" }) : db) as unknown as Backend;
-  const server = createServer({ backend: async () => backend, today: () => "2026-03-10" });
+  const server = createServer({ backend: async () => backend, today: () => "2026-03-10", timeZone: () => "America/Los_Angeles" });
   const client = new Client({ name, version: "1" });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(a), client.connect(b)]);
@@ -29,7 +29,7 @@ async function connect(subject = "emma", name = "test-client") {
 test("lists annotated tools and usage instructions", async () => {
   const { client } = await connect();
   const { tools } = await client.listTools();
-  expect(tools.map((t) => t.name).sort()).toEqual(["close_handoff", "create_note", "create_tasks", "find_notes", "find_tasks", "get_activity", "get_handoff", "get_note", "get_overview", "restore_item", "save_handoff", "trash_item", "update_note", "update_tasks"]);
+  expect(tools.map((t) => t.name).sort()).toEqual(["close_handoff", "create_events", "create_note", "create_tasks", "find_events", "find_notes", "find_tasks", "get_activity", "get_handoff", "get_note", "get_overview", "restore_item", "save_handoff", "trash_item", "update_events", "update_note", "update_tasks"]);
   expect(tools.find((t) => t.name === "trash_item")?.annotations?.destructiveHint).toBe(true);
   expect(client.getInstructions()).toContain("Never guess");
 });

@@ -8,12 +8,15 @@
  * @module
  */
 
+import type * as events from "../events.js";
+import type * as feeds from "../feeds.js";
 import type * as http from "../http.js";
 import type * as maintenance from "../maintenance.js";
 import type * as model from "../model.js";
 import type * as notes from "../notes.js";
 import type * as tasks from "../tasks.js";
 import type * as tokens from "../tokens.js";
+import type * as web from "../web.js";
 import type * as workspace from "../workspace.js";
 
 import type {
@@ -23,12 +26,15 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  events: typeof events;
+  feeds: typeof feeds;
   http: typeof http;
   maintenance: typeof maintenance;
   model: typeof model;
   notes: typeof notes;
   tasks: typeof tasks;
   tokens: typeof tokens;
+  web: typeof web;
   workspace: typeof workspace;
 }>;
 

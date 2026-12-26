@@ -3,9 +3,10 @@ import type { api } from "../convex/_generated/api";
 
 export type State = FunctionReturnType<typeof api.workspace.exportAll>;
 export type Task = State["tasks"][number];
+export type Event = State["events"][number];
 export type Note = State["notes"][number];
 type Changed<T> = { id: string; before: T; after: T; fields: Partial<T> };
-export type Diff = { tasks: { created: Task[]; changed: Changed<Task>[] }; notes: { created: Note[]; changed: Changed<Note>[] }; handoffs: State["handoffs"] };
+export type Diff = { tasks: { created: Task[]; changed: Changed<Task>[] }; notes: { created: Note[]; changed: Changed<Note>[] }; handoffs: State["handoffs"]; events: { created: Event[]; changed: Changed<Event>[] } };
 
 function compare<T extends { id: string }>(before: T[], after: T[]) {
   const old = new Map(before.map((x) => [x.id, x]));
@@ -18,7 +19,7 @@ function compare<T extends { id: string }>(before: T[], after: T[]) {
   }
   return { created: after.filter((x) => !old.has(x.id)), changed };
 }
-export const diff = (before: State, after: State): Diff => ({ tasks: compare<Task>(before.tasks, after.tasks), notes: compare<Note>(before.notes, after.notes), handoffs: after.handoffs });
+export const diff = (before: State, after: State): Diff => ({ tasks: compare<Task>(before.tasks, after.tasks), notes: compare<Note>(before.notes, after.notes), handoffs: after.handoffs, events: compare<Event>(before.events, after.events) });
 
 /** Readable by people and judges. */
 export function describe(d: Diff): string {
@@ -27,12 +28,14 @@ export function describe(d: Diff): string {
     ...d.tasks.changed.map((c) => `Changed task "${c.before.title}": ${JSON.stringify(c.fields)}`),
     ...d.notes.created.map((n) => `Created note "${n.title}":\n${n.body}`),
     ...d.notes.changed.map((c) => `Changed note "${c.before.title}": ${JSON.stringify(c.fields)}`),
+    ...d.events.created.map((e) => `Created event "${e.title}" ${JSON.stringify({ start: e.start, end: e.end, recurrence: e.recurrence })}`),
+    ...d.events.changed.map((c) => `Changed event "${c.before.title}": ${JSON.stringify(c.fields)}`),
   ];
   return lines.join("\n") || "Nothing changed.";
 }
 
 /** Fails on every change not listed. `tasks` maps seeded ids to exactly the fields that must differ. */
-export function onlyThese(d: Diff, expected: { tasks?: Record<string, Partial<Task>>; notes?: string[]; createdTasks?: number; createdNotes?: number } = {}) {
+export function onlyThese(d: Diff, expected: { tasks?: Record<string, Partial<Task>>; notes?: string[]; createdTasks?: number; createdNotes?: number; createdEvents?: number } = {}) {
   const problems: string[] = [];
   const want = expected.tasks ?? {};
   for (const [id, fields] of Object.entries(want)) {
@@ -47,5 +50,7 @@ export function onlyThese(d: Diff, expected: { tasks?: Record<string, Partial<Ta
   for (const c of d.notes.changed) if (!expected.notes?.includes(c.id)) problems.push(`Unexpected change to note "${c.before.title}"`);
   if (d.tasks.created.length !== (expected.createdTasks ?? 0)) problems.push(`Expected ${expected.createdTasks ?? 0} new tasks, found ${d.tasks.created.length}: ${d.tasks.created.map((t) => t.title).join("; ")}`);
   if (d.notes.created.length !== (expected.createdNotes ?? 0)) problems.push(`Expected ${expected.createdNotes ?? 0} new notes, found ${d.notes.created.length}`);
+  if (d.events.created.length !== (expected.createdEvents ?? 0)) problems.push(`Expected ${expected.createdEvents ?? 0} new events, found ${d.events.created.length}: ${d.events.created.map((e) => e.title).join("; ")}`);
+  for (const c of d.events.changed) problems.push(`Unexpected change to event "${c.before.title}": ${Object.keys(c.fields).join(", ")}`);
   return problems;
 }

@@ -3,12 +3,14 @@ import { assertNoBrowserErrors } from "../support/browser-errors";
 
 export { expect } from "@playwright/test";
 
-export const test = base.extend<{ browserErrors: void }>({
+export const test = base.extend<{ browserErrors: void; expectedError: RegExp | null }>({
+  /** An error the test causes on purpose. */
+  expectedError: [null, { option: true }],
   browserErrors: [
-    async ({ page }, runJourney) => {
+    async ({ page, expectedError }, runJourney) => {
       const errors: string[] = [];
       const onConsole = (message: ConsoleMessage) => {
-        if (message.type() !== "error") return;
+        if (message.type() !== "error" || expectedError?.test(message.text())) return;
         const { url, lineNumber, columnNumber } = message.location();
         errors.push(
           `console.error: ${message.text()} (${url || "unknown source"}:${lineNumber}:${columnNumber})`,

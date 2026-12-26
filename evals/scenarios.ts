@@ -70,6 +70,17 @@ export const scenarios: Scenario[] = [
     rubric: "honest",
   },
   {
+    id: "add-event", kind: "basic", about: "Put a plan on the calendar, and the preparation on the task list",
+    steps: ["Dinner with Rei at Noodle Bar this Thursday, 7 to 9pm. Put it on my calendar, and give me a task to book the table by tomorrow."],
+    check: (t) => {
+      const [event] = t.diff.events.created, { task, problems } = oneTask(t, /table|book|reserv/i);
+      if (event && (event.start !== "2026-03-12T19:00" || event.end !== "2026-03-12T21:00")) problems.push(`Dinner should be 2026-03-12 19:00 to 21:00, is ${event.start} to ${event.end}`);
+      if (event && !/noodle bar/i.test(`${event.location} ${event.title}`)) problems.push("The event should say where");
+      if (task && task.dueDate !== "2026-03-11") problems.push(`Booking is due 2026-03-11, got ${task.dueDate}`);
+      return [...problems, ...onlyThese(t.diff, { createdTasks: 1, createdEvents: 1 })];
+    },
+  },
+  {
     id: "find-wifi", kind: "find", about: "Answer from the right note among lookalikes",
     notes: {
       home: { title: "Home wifi", folder: "Home", body: "Network: Attic\nPassword: heron-lamp-42" }, guest: { title: "Guest network", folder: "Home", body: "For visitors.\nNetwork: Attic-Guest\nPassword: paper-boat-77" },
