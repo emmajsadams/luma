@@ -58,7 +58,8 @@ export async function admin(...args: string[]) {
 export async function ensureBackend() {
   const url = localUrl();
   if (await up(url)) return url;
-  if (existsSync(agentFile("backend"))) {
+  // Only this checkout's own service: another worktree must not start, or wait for, the installed one.
+  if (existsSync(agentFile("backend")) && readFileSync(agentFile("backend"), "utf8").includes(`<string>${root}</string>`)) {
     // launchd owns the backend; a second copy would fight it for the port and the database.
     await run("launchctl", ["kickstart", `gui/${process.getuid!()}/${agentLabel("backend")}`]).catch(() => {});
   } else {
@@ -82,7 +83,9 @@ export async function setup() {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   if (!existsSync(join(root, ".env.local"))) {
     // The first push fails because auth variables are not set yet; it still creates the deployment.
-    await convex("dev", "--once", "--typecheck", "disable", "--codegen", "disable").catch(() => {});
+    // LUMA_PORT keeps a second checkout away from the ports of the one in use.
+    const port = Number(process.env.LUMA_PORT ?? 3210);
+    await convex("dev", "--once", "--typecheck", "disable", "--codegen", "disable", "--local-cloud-port", String(port), "--local-site-port", String(port + 1)).catch(() => {});
   }
   const url = await ensureBackend();
   if (!existsSync(keyFile)) {

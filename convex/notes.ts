@@ -4,7 +4,7 @@ import type { Doc } from "./_generated/dataModel";
 import { checkVersion, fail, getOwned, list as strings, log, requireOwner, text } from "./model";
 
 const MAX_BODY = 500_000;
-const summary = (n: Doc<"notes">) => ({
+export const summary = (n: Doc<"notes">) => ({
   id: n._id, title: n.title, folder: n.folder ?? null, tags: n.tags, preview: n.body.slice(0, 200),
   updatedAt: new Date(n.updatedAt).toISOString(), version: n.version, trashed: n.trashedAt !== undefined,
 });

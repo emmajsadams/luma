@@ -7,7 +7,42 @@ export const recurrence = v.object({
   unit: v.union(v.literal("day"), v.literal("weekday"), v.literal("week"), v.literal("month")),
 });
 
+export const eventRecurrence = v.object({
+  every: v.number(),
+  unit: v.union(v.literal("day"), v.literal("weekday"), v.literal("week"), v.literal("month"), v.literal("year")),
+  until: v.optional(v.string()), // last date it may start on
+});
+
 export default defineSchema({
+  // All-day events use dates, and end is the last day. Timed events use local times in timeZone.
+  events: defineTable({
+    owner: v.string(),
+    title: v.string(),
+    description: v.string(),
+    location: v.string(),
+    allDay: v.boolean(),
+    start: v.string(),
+    end: v.string(),
+    timeZone: v.string(),
+    recurrence: v.optional(eventRecurrence),
+    trashedAt: v.optional(v.number()),
+    updatedAt: v.number(),
+    version: v.number(),
+    requestKey: v.optional(v.string()),
+  })
+    .index("by_owner", ["owner", "trashedAt"])
+    .index("by_request", ["owner", "requestKey"]),
+
+  // Read-only calendar links. Only a hash of the secret in the link is stored.
+  calendarFeeds: defineTable({
+    hash: v.string(),
+    owner: v.string(),
+    name: v.string(),
+    includeTasks: v.boolean(),
+    lastUsedAt: v.optional(v.number()),
+    revokedAt: v.optional(v.number()),
+  }).index("by_hash", ["hash"]).index("by_owner", ["owner"]),
+
   tasks: defineTable({
     owner: v.string(),
     title: v.string(),

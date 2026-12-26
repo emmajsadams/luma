@@ -14,6 +14,7 @@ const server = createServer({
     return (connect ??= localClient(url, LUMA_OWNER) as () => Promise<Backend>)();
   },
   today: () => LUMA_TODAY ?? localDate(),
+  timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
   actor: LUMA_ACTOR,
   onCall: LUMA_CALL_LOG ? (call) => appendFileSync(LUMA_CALL_LOG, `${JSON.stringify(call)}\n`) : undefined,
 });

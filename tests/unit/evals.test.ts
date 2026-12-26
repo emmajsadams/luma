@@ -9,7 +9,7 @@ function seeded(s: Scenario): { state: State; ids: Record<string, string> } {
   const ids = Object.fromEntries([...Object.keys(s.tasks ?? {}), ...Object.keys(s.notes ?? {})].map((k) => [k, k]));
   const state = {
     tasks: Object.entries(s.tasks ?? {}).map(([id, t]) => ({ id, title: t.title, description: t.description ?? "", status: t.status ?? "todo", priority: t.priority ?? 4, dueDate: t.dueDate ?? null, recurrence: t.recurrence ?? null, project: t.project ?? null, labels: [], parentId: null, noteIds: [], version: 1, trashed: false })),
-    notes: Object.entries(s.notes ?? {}).map(([id, n]) => ({ id, title: n.title, body: n.body, folder: n.folder ?? null, tags: [], version: 1, trashed: false })), handoffs: [],
+    notes: Object.entries(s.notes ?? {}).map(([id, n]) => ({ id, title: n.title, body: n.body, folder: n.folder ?? null, tags: [], version: 1, trashed: false })), handoffs: [], events: [],
   } as unknown as State;
   return { state, ids };
 }

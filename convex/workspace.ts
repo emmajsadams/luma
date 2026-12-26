@@ -3,8 +3,9 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { date, fail, getOwned, list as strings, log, ownedIds, requireOwner, text } from "./model";
 import { view as taskView } from "./tasks";
+import { view as eventView } from "./events";
 
-const itemType = v.union(v.literal("task"), v.literal("note"));
+const itemType = v.union(v.literal("task"), v.literal("note"), v.literal("event"));
 const handoffView = (h: Doc<"handoffs">) => ({
   id: h._id, goal: h.goal, summary: h.summary, decisions: h.decisions, nextSteps: h.nextSteps, openQuestions: h.openQuestions,
   taskIds: h.taskIds, noteIds: h.noteIds, from: h.from, status: h.status, outcome: h.outcome ?? null, createdAt: new Date(h._creationTime).toISOString(),
@@ -36,7 +37,8 @@ export const setTrashed = mutation({
   args: { type: itemType, id: v.string(), trashed: v.boolean(), actor: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const owner = await requireOwner(ctx);
-    const item = await getOwned(ctx, owner, args.type === "task" ? "tasks" : "notes", args.id, { trashed: !args.trashed });
+    const table = ({ task: "tasks", note: "notes", event: "events" } as const)[args.type];
+    const item = await getOwned(ctx, owner, table, args.id, { trashed: !args.trashed });
     if (!args.trashed && item.trashedAt === undefined) fail("This item is not in the trash");
     await ctx.db.patch(item._id, { trashedAt: args.trashed ? Date.now() : undefined, updatedAt: Date.now(), version: item.version + 1 });
     await log(ctx, owner, args.actor, `${args.type}.${args.trashed ? "trashed" : "restored"}`, item);
@@ -101,9 +103,11 @@ export const exportAll = query({ args: {}, handler: async (ctx) => {
   const tasks = await ctx.db.query("tasks").withIndex("by_owner", (q) => q.eq("owner", owner)).collect();
   const notes = await ctx.db.query("notes").withIndex("by_owner", (q) => q.eq("owner", owner)).collect();
   const handoffs = await ctx.db.query("handoffs").withIndex("by_owner", (q) => q.eq("owner", owner)).collect();
+  const events = await ctx.db.query("events").withIndex("by_owner", (q) => q.eq("owner", owner)).collect();
   return {
     tasks: tasks.map(taskView),
     notes: notes.map((n) => ({ id: n._id, title: n.title, body: n.body, folder: n.folder ?? null, tags: n.tags, version: n.version, trashed: n.trashedAt !== undefined })),
     handoffs: handoffs.map(handoffView),
+    events: events.map(eventView),
   };
 }});
