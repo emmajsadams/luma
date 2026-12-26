@@ -290,6 +290,11 @@ test("signing out and foreign requests are refused", async ({ page, device, play
   await expect(page.getByRole("button", { name: "Sign in" })).toBeEnabled();
 });
 
+test("the bundled fonts load", async ({ page }) => {
+  await page.goto("/");
+  for (const font of ["Zen Kaku Gothic New", "M PLUS 1 Code Variable"])
+    expect(await page.evaluate(async (name) => (await document.fonts.load(`16px "${name}"`, "a日")).map((f) => f.status), font), font).toEqual(["loaded", "loaded"]); // Latin and Japanese
+});
 test("looks right with a full day", async ({ page, device }) => {
   const day = today(), on = (n: number) => addDays(day, n);
   await device.call("createTasks", { tasks: [
