@@ -282,6 +282,12 @@ test("signing out and foreign requests are refused", async ({ page, device, play
   await expect(page).toHaveURL(/sign-in/);
   await page.goto("/tasks");
   await expect(page).toHaveURL(/sign-in/);
+
+  // The link works in the tab that asked for it, where only the part after the # changes.
+  await expect(page.getByLabel("Or paste an access token")).toBeVisible();
+  await page.evaluate((token) => { location.hash = token; }, device.token);
+  await expect(page).not.toHaveURL(/luma_/);
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeEnabled();
 });
 
 test("looks right with a full day", async ({ page, device }) => {

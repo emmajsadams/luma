@@ -94,9 +94,12 @@ export function LumaProvider({ children }: { children: ReactNode }) {
     const warn = (e: BeforeUnloadEvent) => { if (!leaving && drafts.here()) { send(); e.preventDefault(); } };
     send();
     const stop = drafts.onEnd(() => { leaving = true; location.assign("/sign-in"); });
+    // A page brought back whole by the Back button may be from before a sign-out.
+    const back = (e: PageTransitionEvent) => { if (e.persisted) location.reload(); };
+    window.addEventListener("pageshow", back);
     const timer = setInterval(send, 8000);
     window.addEventListener("online", send); window.addEventListener("beforeunload", warn);
-    return () => { stop(); clearInterval(timer); window.removeEventListener("online", send); window.removeEventListener("beforeunload", warn); };
+    return () => { stop(); window.removeEventListener("pageshow", back); clearInterval(timer); window.removeEventListener("online", send); window.removeEventListener("beforeunload", warn); };
   }, [call]);
 
   const dialog = useTopDialog();

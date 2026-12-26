@@ -10,10 +10,15 @@ export function SignIn() {
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    // The token arrives after the #, which browsers never send to a server. Clear it from the address bar and history.
-    const found = /^#(luma_[\w-]{43})$/.exec(location.hash)?.[1];
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the server never sees the fragment, so it can only be read here
-    if (found) { history.replaceState(null, "", "/sign-in"); setToken(found); setFromLink(true); }
+    const read = () => {
+      // The token arrives after the #, which browsers never send to a server. Clear it from the address bar and history.
+      const found = /^#(luma_[\w-]{43})$/.exec(location.hash)?.[1];
+      if (found) { history.replaceState(null, "", "/sign-in"); setToken(found); setFromLink(true); }
+    };
+    read();
+    // Opening the link in a tab already on this page changes only the part after the #.
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
   }, []);
   async function signIn(event: FormEvent) {
     event.preventDefault(); setBusy(true); setProblem("");

@@ -34,8 +34,9 @@ function read(key: string): Stored | null { try { return JSON.parse(store("local
 let ended = false;
 const enders = new Set<() => void>();
 const channel = typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel("luma:signed-out");
-if (channel) channel.onmessage = () => { end(); enders.forEach((run) => run()); };
-function end() { ended = true; mine.clear(); failed.clear(); for (const key of keys()) store("localStorage")!.removeItem(key); changed(); }
+if (channel) channel.onmessage = () => { end(false); enders.forEach((run) => run()); };
+/** A tab told to stop clears only its own: it may hear late, after someone signed in again and wrote more. */
+function end(all: boolean) { ended = true; mine.clear(); failed.clear(); for (const key of keys()) if (all || key.startsWith(keyOf(""))) store("localStorage")!.removeItem(key); changed(); }
 
 let waiting: { id: string; title: string }[] = [];
 function changed() {
@@ -79,7 +80,7 @@ export const drafts = {
   any: () => mine.size > 0 || keys().length > 0,
   here: () => mine.size > 0,
   /** Discards everything, in every tab. */
-  clear() { end(); channel?.postMessage("clear"); },
+  clear() { end(true); channel?.postMessage("clear"); },
   onEnd(run: () => void) { enders.add(run); return () => { enders.delete(run); }; },
   /** Drafts that failed to save and are not on screen. */
   waiting: () => waiting,
