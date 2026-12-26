@@ -8,6 +8,12 @@ importers:
 
   .:
     dependencies:
+      '@fontsource-variable/m-plus-1-code':
+        specifier: ^6.0.0
+        version: 6.0.0
+      '@fontsource/zen-kaku-gothic-new':
+        specifier: ^6.0.0
+        version: 6.0.0
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.3
         version: 1.32.3(zod@4.6.7)
@@ -793,6 +799,12 @@ packages:
   '@fal-ai/client@1.11.0':
     resolution: {integrity: sha512-LhnPaeYKTo5RFexkW4a7h85msg4SL+Dk3IFc1WEAlIBVF0QQX5+ucmoS6tePNK/zpC22ezp10riDn9Vkl0dNPQ==}
     engines: {node: '>=18.0.0'}
+
+  '@fontsource-variable/m-plus-1-code@6.0.0':
+    resolution: {integrity: sha512-6ViCGlIAh7QQgeyiTVJr1aXnDcIbN9aByCb4nee8CQG+Vfhd3BLYu4hfIPYsuErebg12I5tvaEjYxvZkUfIi4A==}
+
+  '@fontsource/zen-kaku-gothic-new@6.0.0':
+    resolution: {integrity: sha512-roFcuKiA5TS4jVYlshj+I9TiaMm6M8hHqcBKfUN94OpLI/PhLKoDQmSfbjkW643s0rLyVWFayQaXkJvOrzfNkA==}
 
   '@hono/node-server@2.1.11':
     resolution: {integrity: sha512-KzKz9vl4vvr1vgLHamj+g5uonbrj5NwAdO3yzOS6cd2HjALVeOgTgeZOyAzNxejbkfOOPIcvuf/Tg8l1pEFLog==}
@@ -6079,6 +6091,10 @@ snapshots:
       eventsource-parser: 1.1.2
       robot3: 0.4.1
     optional: true
+
+  '@fontsource-variable/m-plus-1-code@6.0.0': {}
+
+  '@fontsource/zen-kaku-gothic-new@6.0.0': {}
 
   '@hono/node-server@2.1.11(hono@4.13.28)':
     dependencies:

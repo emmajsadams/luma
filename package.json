@@ -30,6 +30,8 @@
     "luma:import": "tsx scripts/import.ts"
   },
   "dependencies": {
+    "@fontsource-variable/m-plus-1-code": "^6.0.0",
+    "@fontsource/zen-kaku-gothic-new": "^6.0.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "convex": "^1.47.0",
     "jose": "^6.3.1",

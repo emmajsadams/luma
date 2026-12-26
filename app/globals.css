@@ -15,6 +15,7 @@
   --high: light-dark(#b35300, #ffb26b);
   --mid: light-dark(#1e63c4, #7fb8ff);
   --radius: 14px;
+  --font-text: "Zen Kaku Gothic New", system-ui, sans-serif; --font-code: "M PLUS 1 Code Variable", ui-monospace, monospace;
   --shadow: 0 18px 60px rgb(10 8 30 / 0.28);
 }
 :root[data-theme="light"] { color-scheme: light; }
