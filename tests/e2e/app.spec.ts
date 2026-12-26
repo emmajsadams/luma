@@ -198,6 +198,32 @@ test.describe("files in notes", () => {
   });
 });
 
+test("a finished upload disturbs neither a selection nor typing", async ({ page, device }) => {
+  const { id } = await device.call<{ id: string }>("createNote", { title: "T", body: "One\nIMPORTANT\nThree" });
+  let finish = () => {};
+  await page.route("/api/files", async (route) => { await new Promise<void>((done) => { finish = done; }); await route.continue(); });
+  await page.goto(`/notes?id=${id}&write=1`);
+  const text = page.getByLabel("Note text"), select = (from: number, to: number) => text.evaluate((el: HTMLTextAreaElement, [from, to]) => { el.focus(); el.setSelectionRange(from, to); }, [from, to]);
+  const attach = async (name: string) => { const sent = page.waitForRequest("**/api/files"); await page.getByLabel("Add a picture or file").setInputFiles({ name, mimeType: "text/plain", buffer: Buffer.from(name) }); await sent; };
+  await select(4, 4); await attach("a.txt");
+  await select(0, 0); await page.keyboard.type("Zero "); await select(9, 18);
+  finish();
+  await expect(text).toHaveValue(/^Zero One\n\[a\.txt\]\(\/files\/\w+\)\nIMPORTANT\nThree$/);
+  expect(await text.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd))).toBe("IMPORTANT");
+  await attach("b.txt");
+  await page.getByLabel("Note title").focus(); await page.keyboard.press("End"); await page.keyboard.type("itle ");
+  finish();
+  await expect(text).toHaveValue(/IMPORTANT\[b\.txt\]\(\/files\/\w+\)\n\nThree$/);
+  await page.keyboard.type("goes on");
+  await expect(page.getByLabel("Note title")).toHaveValue("Title goes on");
+  await text.evaluate((el: HTMLTextAreaElement) => { const at = el.value.indexOf("Three"); el.focus(); el.setSelectionRange(at, at + 5); });
+  await page.getByRole("button", { name: "Link to a note" }).click();
+  await device.call("createNote", { title: "Other `x*", body: "" });
+  await page.getByRole("option", { name: "Other `x*" }).click();
+  await expect(text).toHaveValue(/\[Three\]\(\/notes\?id=\w+\)$/);
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+});
+
 test.describe("offline", () => {
   // 409: a closing tab's last save can arrive without an answer. The next tab tries again, finds its own text, and goes on.
   test.use({ expectedError: /status of (502|409)/ });
@@ -384,6 +410,7 @@ test("signing out and foreign requests are refused", async ({ page, device, play
 
 test("every page carries the security headers", async ({ page }) => {
   for (const path of ["/", "/notes", "/sign-in"]) expect((await page.goto(path))!.headers()).toMatchObject({ "content-security-policy": expect.stringContaining("frame-ancestors 'none'"), "x-content-type-options": "nosniff" });
+  expect((await page.request.get("/files/a/b")).headers()["x-content-type-options"]).toBe("nosniff");
 });
 test("the bundled fonts load", async ({ page }) => {
   await page.goto("/");

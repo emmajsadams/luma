@@ -21,7 +21,7 @@ export const add = mutation({ args: { storageId: v.id("_storage"), name: v.strin
   const same = await ctx.db.query("files").withIndex("by_hash", (q) => q.eq("owner", owner).eq("hash", args.hash)).first();
   if (same) { await ctx.storage.delete(args.storageId); return view(same); }
   const type = /^[\w.+-]+\/[\w.+-]+$/.test(args.type) ? args.type.toLowerCase() : "application/octet-stream";
-  const id = await ctx.db.insert("files", { owner, storageId: args.storageId, name: text(args.name.replace(/[\r\n]/g, " ").slice(0, 200) || "file", "Name", 200), type, size: stored.size, hash: args.hash });
+  const id = await ctx.db.insert("files", { owner, storageId: args.storageId, name: text(args.name.replace(/[\r\n]/g, " ").trim().slice(0, 200).replace(/[\uD800-\uDBFF]$/, "") || "file", "Name", 200), type, size: stored.size, hash: args.hash });
   return view((await ctx.db.get(id))!);
 }});
 export const get = query({ args: { id: v.string() }, handler: async (ctx, { id }) => {

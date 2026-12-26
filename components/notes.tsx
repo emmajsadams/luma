@@ -3,6 +3,7 @@ import { ArrowLeft, BookHeart, Eye, Folder, Link2, Paperclip, PenLine, Pin, Plus
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
+import { flushSync } from "react-dom";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { drafts, editing, inTurn, push } from "../lib/drafts";
@@ -14,7 +15,16 @@ import { Empty } from "./ui";
 
 const DIARY = "Diary";
 /** A link's words, with the characters that would end it escaped. */
-const words = (text: string) => text.replace(/[\\[\]]/g, "\\$&").replace(/\s+/g, " ").trim();
+const words = (text: string) => text.replace(/[\\[\]`*<>&~]|(?<!\w)_|_(?!\w)/g, "\\$&").replace(/\s+/g, " ").trim();
+/** Where a position in the old text is in the new one. A position inside the changed part goes to its end. */
+function follow(at: number, old: string, now: string) {
+  let same = 0, end = 0;
+  const shorter = Math.min(old.length, now.length);
+  while (same < shorter && old[same] === now[same]) same++;
+  while (end < shorter - same && old[old.length - 1 - end] === now[now.length - 1 - end]) end++;
+  return at < same ? at : at > old.length - end ? at + now.length - old.length : now.length - end;
+}
+const followAll = (places: Set<{ at: number }>, old: string, now: string) => { for (const place of places) place.at = follow(place.at, old, now); };
 
 export function NotesPage() {
   const { data, call, attempt, today } = useLuma();
@@ -82,6 +92,7 @@ function NoteEditor({ id, onClose }: { id: string; onClose: () => void }) {
   const [asking, setAsking] = useState<"organize" | "link" | null>(null);
   const [adding, setAdding] = useState(0);
   const area = useRef<HTMLTextAreaElement>(null);
+  const places = useRef(new Set<{ at: number }>()); // where files still uploading will go
   const [status, setStatus] = useState<Status>("saved");
   const [theirs, setTheirs] = useState<Note | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -92,6 +103,7 @@ function NoteEditor({ id, onClose }: { id: string; onClose: () => void }) {
 
   const show = useCallback((note: Note, draft?: { title: string; body: string }) => {
     const next = draft ?? note;
+    followAll(places.current, state.current.body, next.body);
     Object.assign(state.current, { base: note, title: next.title, body: next.body, blocked: false });
     setTitle(next.title); setBody(next.body); setReady(true); setProblem(null); setTheirs(null); setGone(false);
   }, []);
@@ -162,20 +174,33 @@ function NoteEditor({ id, onClose }: { id: string; onClose: () => void }) {
     router.replace(`/notes?id=${made!.id}`);
   }
   const type = (change: { title?: string; body?: string }) => {
+    if (change.body !== undefined) followAll(places.current, state.current.body, change.body);
     Object.assign(state.current, change);
     if (change.title !== undefined) setTitle(change.title);
     if (change.body !== undefined) setBody(change.body);
     drafts.set(id, { base: state.current.base!, title: state.current.title, body: state.current.body });
     if (!state.current.blocked) setStatus("typing");
   };
-  /** Puts text where the cursor is, in place of the `before` characters before it. */
-  const insert = (text: string, before = 0) => {
-    const el = area.current, now = state.current.body, at = el ? el.selectionStart : now.length, end = el ? el.selectionEnd : now.length;
-    type({ body: now.slice(0, at - before) + text + now.slice(end) });
-    requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(at - before + text.length, at - before + text.length); });
+  /** Puts a finished upload in its place. Nothing is replaced, and whoever is typing or selecting carries on undisturbed. */
+  const place = (text: string, at: number) => {
+    const el = area.current, now = state.current.body, active = document.activeElement;
+    const from = el?.selectionStart ?? 0, to = el?.selectionEnd ?? 0, moved = (n: number, after: boolean) => (n > at || (after && n === at) ? n + text.length : n);
+    flushSync(() => type({ body: now.slice(0, at) + text + now.slice(at) }));
+    if (el && (active === el || !active?.matches("input:not([type=file]), textarea"))) el.setSelectionRange(moved(from, true), moved(to, from === to));
+  };
+  /** Links the selected words, or puts the note's title where the cursor is. */
+  const linkTo = (note: NoteSummary) => {
+    const el = area.current, now = state.current.body;
+    let from = el?.selectionStart ?? now.length, to = el?.selectionEnd ?? now.length;
+    const chosen = now.slice(from, to);
+    if (chosen.trim()) { from += chosen.length - chosen.trimStart().length; to -= chosen.length - chosen.trimEnd().length; } else { to = from; if (now.slice(0, from).endsWith("[[")) from -= 2; }
+    const link = `[${chosen.trim() ? chosen.trim().replace(/[\\[\]]/g, "\\$&").replace(/\s*\n\s*/g, " ") : words(note.title)}](/notes?id=${note.id})`;
+    type({ body: now.slice(0, from) + link + now.slice(to) });
+    requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(from + link.length, from + link.length); });
   };
   async function add(files: File[]) {
-    setWriting(true);
+    const spot = { at: area.current?.selectionEnd ?? state.current.body.length };
+    places.current.add(spot);
     for (const file of files) {
       setAdding((n) => n + 1);
       try {
@@ -183,10 +208,11 @@ function NoteEditor({ id, onClose }: { id: string; onClose: () => void }) {
         const { value, error } = (await answer.json().catch(() => ({}))) as { value?: { id: string; name: string; type: string }; error?: string };
         if (!value) throw new Error(error ?? "This file could not be added.");
         if (state.current.left || state.current.blocked) throw new Error(`${file.name} was not added, because the note was closed or changed first.`);
-        insert(`${value.type.startsWith("image/") ? "!" : ""}[${words(value.name)}](/files/${value.id})\n`);
+        place(`${value.type.startsWith("image/") ? "!" : ""}[${words(value.name)}](/files/${value.id})\n`, spot.at);
       } catch (error) { toast(error instanceof TypeError ? "Can’t reach Luma, so the file was not added." : (error as Error).message, { bad: true }); }
       finally { setAdding((n) => n - 1); }
     }
+    places.current.delete(spot);
   }
   const drop = (event: ClipboardEvent | DragEvent, from: DataTransfer | null) => { const files = [...(from?.files ?? [])]; if (files.length && !moving) { event.preventDefault(); void add(files); } };
   /** Ticks a box in the text itself. */
@@ -227,7 +253,7 @@ function NoteEditor({ id, onClose }: { id: string; onClose: () => void }) {
     {asking === "organize" && card && <OrganizeDialog note={card} folders={foldersOf(data?.notes ?? [])} onClose={() => setAsking(null)} />}
     {asking === "link" && <LinkDialog notes={(data?.notes ?? []).filter((n) => n.id !== id)} onClose={() => setAsking(null)} onPick={(n) => {
       setAsking(null);
-      const el = area.current; insert(`[${words(n.title)}](/notes?id=${n.id})`, el && state.current.body.slice(0, el.selectionStart).endsWith("[[") ? 2 : 0);
+      linkTo(n);
     }} />}
   </article>;
 }

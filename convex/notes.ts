@@ -21,7 +21,7 @@ export async function syncCard(ctx: MutationCtx, id: Id<"notes">) {
   const card = { owner: note.owner, noteId: id, title: note.title, folder: note.folder, tags: note.tags, preview: note.body.slice(0, 200), pinned: note.pinned, links: linksIn(note.body), trashedAt: note.trashedAt, updatedAt: note.updatedAt, version: note.version };
   if (old) await ctx.db.replace(old._id, card); else await ctx.db.insert("noteCards", card);
 }
-const searchable = (n: Pick<Doc<"notes">, "title" | "body" | "folder" | "tags">) => [n.title, n.folder, ...n.tags, n.body].filter(Boolean).join("\n");
+export const searchable = (n: Pick<Doc<"notes">, "title" | "body" | "folder" | "tags">) => [n.title, n.folder, ...n.tags, n.body].filter(Boolean).join("\n");
 
 export const find = query({
   args: { text: v.optional(v.string()), folder: v.optional(v.string()), tag: v.optional(v.string()), trashed: v.optional(v.boolean()), limit: v.optional(v.number()) },
@@ -59,7 +59,8 @@ export const get = query({ args: { id: v.string() }, handler: async (ctx, { id }
   return { ...summary(note), preview: undefined, body: note.body, linkedFrom: cards.filter((c) => c.noteId !== note._id && c.links?.includes(note._id)).map((c) => ({ id: c.noteId, title: c.title })) };
 }});
 /** "Work / Luma/" and "Work/Luma" are the same folder. */
-const folderPath = (value: string) => text(value.split("/").map((part) => part.trim()).filter(Boolean).join("/"), "Folder", 300);
+export const tidyFolder = (value: string) => value.split("/").map((part) => part.trim()).filter(Boolean).join("/");
+const folderPath = (value: string) => text(tidyFolder(value), "Folder", 300);
 export const create = mutation({
   args: { title: v.string(), body: v.string(), folder: v.optional(v.string()), tags: v.optional(v.array(v.string())), actor: v.optional(v.string()), requestId: v.optional(v.string()) },
   handler: async (ctx, args) => {
@@ -109,21 +110,22 @@ export const update = mutation({
     return summary((await ctx.db.get(note._id))!);
   },
 });
-/** Renames or moves a folder with everything in it. Large folders take several calls: repeat while `more` is true. */
-export const moveFolder = mutation({ args: { from: v.string(), to: v.union(v.string(), v.null()), actor: v.optional(v.string()) }, handler: async (ctx, args) => {
+/** Renames or moves a folder with everything in it. Large folders take several calls: while `more` is true, repeat with the `after` it returned, or notes already moved may be moved twice. */
+export const moveFolder = mutation({ args: { from: v.string(), to: v.union(v.string(), v.null()), after: v.optional(v.number()), actor: v.optional(v.string()) }, handler: async (ctx, args) => {
   const owner = await requireOwner(ctx), from = folderPath(args.from), to = args.to === null ? null : folderPath(args.to);
   if (to === from) return { moved: 0, more: false };
   if (to?.startsWith(`${from}/`)) fail("A folder cannot be moved into itself");
-  const cards = (await ctx.db.query("noteCards").withIndex("by_owner", (q) => q.eq("owner", owner)).take(5000)).filter((c) => c.folder === from || c.folder?.startsWith(`${from}/`));
-  let moved = 0, size = 0;
+  const cards = (await ctx.db.query("noteCards").withIndex("by_owner", (q) => q.eq("owner", owner)).take(5000))
+    .filter((c) => c._creationTime > (args.after ?? 0) && (c.folder === from || c.folder?.startsWith(`${from}/`))).sort((a, b) => a._creationTime - b._creationTime);
+  let moved = 0, size = 0, after = 0;
   for (const card of cards) {
-    if (moved === 200 || size > 1_500_000) return { moved, more: true }; // well inside what one Convex call may read and write
+    if ((moved >= 200 || size > 1_500_000) && card._creationTime > after) return { moved, more: true, after }; // well inside what one Convex call may read and write
     const note = (await ctx.db.get(card.noteId))!, folder = [to, card.folder!.slice(from.length + 1)].filter(Boolean).join("/") || undefined;
     if (folder && folder.length > 300) fail("Folder must be at most 300 characters");
     await ctx.db.patch(note._id, { folder, searchText: searchable({ ...note, folder }), version: note.version + 1 });
     await syncCard(ctx, note._id);
     if (!moved) await log(ctx, owner, args.actor, "folder.moved", { _id: note._id, title: `${from} to ${to ?? "no folder"}` });
-    moved++; size += note.searchText.length;
+    moved++; size += note.searchText.length; after = card._creationTime;
   }
   return { moved, more: false };
 }});

@@ -9,7 +9,7 @@ const config: NextConfig = {
   poweredByHeader: false,
   experimental: { proxyClientMaxBodySize: "21mb" }, // files in notes; the default would cut them off at 10 MB
   // Stored files set stricter headers of their own (app/files), which these would replace.
-  headers: async () => [{ source: "/((?!files/).*)", headers: [
+  headers: async () => [{ source: "/((?!files/[^/]+$).*)", headers: [
     { key: "Content-Security-Policy", value: csp }, { key: "Referrer-Policy", value: "no-referrer" }, { key: "X-Content-Type-Options", value: "nosniff" },
   ] }],
 };

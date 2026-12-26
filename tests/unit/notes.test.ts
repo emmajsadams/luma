@@ -1,6 +1,6 @@
 import { convexTest } from "convex-test";
 import { beforeEach, expect, test } from "vitest";
-import { api } from "../../convex/_generated/api";
+import { api, internal } from "../../convex/_generated/api";
 import schema from "../../convex/schema";
 
 const modules = import.meta.glob("../../convex/**/*.ts");
@@ -27,7 +27,8 @@ test("a big folder moves in steps until nothing is left", async () => {
   const me = as("a");
   for (let i = 0; i < 5; i++) await note(me, `N${i}`, "Big", "x".repeat(480_000));
   let calls = 0, moved = 0, more = true;
-  while (more) { const r = await me.mutation(api.notes.moveFolder, { from: "Big", to: "Small" }); moved += r.moved; more = r.more; calls++; }
+  let after: number | undefined;
+  while (more) { const r = await me.mutation(api.notes.moveFolder, { from: "Big", to: "Small", after }); moved += r.moved; more = r.more; after = r.after; calls++; }
   expect([moved, calls > 1]).toEqual([5, true]);
   expect((await me.query(api.notes.find, { folder: "Small" })).total).toBe(5);
 });
@@ -54,4 +55,30 @@ test("files are kept once and belong to one owner", async () => {
   await expect(other.mutation(api.files.add, { storageId, name: "mine", type: "image/png", hash })).rejects.toThrow("Not found");
   expect((await me.mutation(api.files.add, { storageId: await db.run((ctx) => ctx.storage.store(new Blob(["<script>"]))), name: "x", type: "text/html; charset=x", hash: "b".repeat(64) })).type).toBe("application/octet-stream");
   await expect(db.query(api.files.get, { id: first.id })).rejects.toThrow("Unauthenticated");
+});
+test("a big folder keeps a subfolder that has its own name", async () => {
+  const me = as("a");
+  for (let i = 0; i < 6; i++) await note(me, `N${i}`, i % 2 ? "A/A" : "A/A/A", "x".repeat(480_000));
+  for (let more = true, after: number | undefined; more;) { const r = await me.mutation(api.notes.moveFolder, { from: "A/A", to: "A", after }); more = r.more; after = r.after; }
+  expect((await me.query(api.notes.find, {})).notes.map((n) => n.folder).sort()).toEqual(["A", "A", "A", "A/A", "A/A", "A/A"]);
+});
+test("setup tidies folder names saved before they were checked", async () => {
+  const me = as("a"), { id } = await note(me, "Old", "Work");
+  await db.run(async (ctx) => { await ctx.db.patch(ctx.db.normalizeId("notes", id)!, { folder: "/Work // Old " }); });
+  await db.mutation(internal.maintenance.fillNoteCards, {});
+  expect((await me.query(api.notes.find, { folder: "Work/Old" })).total).toBe(1);
+});
+test("odd file names are kept usable", async () => {
+  const me = as("a"), add = async (name: string, hash: string) => (await me.mutation(api.files.add, { storageId: await db.run((ctx) => ctx.storage.store(new Blob([hash]))), name, type: "text/plain", hash: hash.repeat(64) })).name;
+  expect(await add("  \n", "c")).toBe("file");
+  expect(await add("a".repeat(199) + "😀.txt", "d")).toBe("a".repeat(199));
+});
+test("large eval notes are cleared in several calls, and nobody else's are touched", async () => {
+  const evals = db.withIdentity({ subject: "eval-1", issuer: "https://mcp.luma.invalid" }), me = as("a");
+  await note(me, "Mine");
+  for (let i = 0; i < 12; i++) await note(evals, `N${i}`, undefined, "x".repeat(480_000));
+  let calls = 0;
+  while (await db.mutation(internal.maintenance.purgeEvals, { olderThanMs: -1000 })) calls++;
+  expect(calls).toBeGreaterThan(1);
+  expect((await db.run((ctx) => ctx.db.query("notes").collect())).map((n) => n.title)).toEqual(["Mine"]);
 });

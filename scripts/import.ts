@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import { basename } from "node:path";
+import { ConvexError } from "convex/values";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import { fetchTodoist, planTodoist } from "../lib/import/todoist";
@@ -16,6 +17,14 @@ const connect = localClient(await ensureBackend(), "me");
 const list = (warnings: string[]) => { for (const w of warnings) console.log(`  ! ${w}`); };
 const tally = (names: (string | null | undefined)[]) => { const counts = new Map<string, number>(); for (const n of names) counts.set(n ?? "(none)", (counts.get(n ?? "(none)") ?? 0) + 1); for (const [n, c] of counts) console.log(`  ${String(c).padStart(4)}  ${n}`); };
 
+/** The database refuses more than a few MB of changes a second. Large imports wait and go on. */
+async function patiently<T>(write: () => Promise<T>): Promise<T> {
+  for (let tries = 1; ; tries++) try { return await write(); } catch (error) {
+    if (tries === 12 || !/TooManyWrites/i.test(String(error))) throw error;
+    await new Promise((done) => setTimeout(done, 1000));
+  }
+}
+
 if (source === "todoist") {
   const file = option("--token-file")[0];
   const token = (file ? readFileSync(file, "utf8") : (process.env.TODOIST_TOKEN ?? "")).trim();
@@ -26,7 +35,7 @@ if (source === "todoist") {
   if (apply) {
     const ids = new Map<string, string>();
     for (const { id, key, parent, task } of plan.items) {
-      const [made] = await (await connect()).mutation(api.tasks.create, { tasks: [{ ...task, ...(parent ? { parentId: ids.get(parent) } : {}) }], requestId: key, actor: "todoist-import" });
+      const [made] = await patiently(async () => (await connect()).mutation(api.tasks.create, { tasks: [{ ...task, ...(parent ? { parentId: ids.get(parent) } : {}) }], requestId: key, actor: "todoist-import" }));
       ids.set(id, made.id);
     }
     console.log(`Imported. ${ids.size} tasks from Todoist are in Luma.`);
@@ -37,12 +46,17 @@ if (source === "todoist") {
     console.log(`${plan.pages.length} Notion pages, ${plan.files.length} images and files`);
     tally(plan.pages.map((p) => p.folder?.split("/")[0])); list(plan.warnings);
     if (apply) {
-      const actor = "notion-import", ids = new Map<string, string>(), fresh: { id: string; version: number; page: (typeof plan.pages)[number] }[] = [];
+      const actor = "notion-import", ids = new Map<string, string>(), fresh: { id: string; version: number; page: (typeof plan.pages)[number] }[] = [], failed: string[] = [];
       for (const page of plan.pages) {
-        const made = await (await connect()).mutation(api.notes.create, { title: page.title, body: page.body, folder: page.folder, tags: page.tags, requestId: page.key, actor });
+        let made: Awaited<ReturnType<typeof create>>;
+        const create = () => patiently(async () => (await connect()).mutation(api.notes.create, { title: page.title, body: page.body, folder: page.folder, tags: page.tags, requestId: page.key, actor }));
+        // One page that cannot be a note must not hold up the rest.
+        try { made = await create(); } catch (error) { if (!(error instanceof ConvexError)) throw error; failed.push(`"${page.title}": ${String(error.data)}`); continue; }
         ids.set(page.path, `/notes?id=${made.id}`);
-        // Version 1 has never been edited. Anything newer is left as it is.
-        if (made.version === 1 && !made.trashed) fresh.push({ id: made.id, version: made.version, page });
+        // Links are filled in only where the text is still exactly as imported. Filing or pinning a note doesn't count as editing it.
+        if (made.trashed || !linkedPaths(page).length) continue;
+        if (made.version === 1) fresh.push({ id: made.id, version: 1, page });
+        else if (page.body.startsWith(made.preview)) { const now = await (await connect()).query(api.notes.get, { id: made.id }); if (now.body === page.body) fresh.push({ id: made.id, version: now.version, page }); }
       }
       const wanted = new Set(fresh.flatMap(({ page }) => linkedPaths(page)));
       for (const path of plan.files.filter((f) => wanted.has(f.path))) {
@@ -51,7 +65,8 @@ if (source === "todoist") {
         if (!file) {
           const answer = await fetch(await db.mutation(api.files.uploadUrl, {}), { method: "POST", headers: { "content-type": path.type }, body: bytes });
           if (!answer.ok) throw new Error(`Could not store ${path.path}. Run this again to continue.`);
-          file = await db.mutation(api.files.add, { storageId: ((await answer.json()) as { storageId: Id<"_storage"> }).storageId, name: basename(path.path), type: path.type, hash });
+          const { storageId } = (await answer.json()) as { storageId: Id<"_storage"> };
+          file = await patiently(() => db.mutation(api.files.add, { storageId, name: basename(path.path), type: path.type, hash }));
         }
         ids.set(path.path, `/files/${file.id}`);
       }
@@ -59,9 +74,10 @@ if (source === "todoist") {
       let linked = 0;
       for (const { id, version, page } of fresh) {
         const body = relink(page, ids);
-        if (body !== page.body) { await (await connect()).mutation(api.notes.update, { id, body, expectedVersion: version, actor }); linked++; }
+        if (body !== page.body) { await patiently(async () => (await connect()).mutation(api.notes.update, { id, body, expectedVersion: version, actor })); linked++; }
       }
-      console.log(`Imported. ${ids.size ? plan.pages.length : 0} notes from Notion are in Luma; links or files were connected in ${linked}.`);
+      console.log(`Imported. ${plan.pages.length - failed.length} notes from Notion are in Luma; links or files were connected in ${linked}.`);
+      if (failed.length) { console.log("Not imported:"); list(failed); process.exitCode = 1; }
     }
   } finally { for (const dir of plan.temporary) rmSync(dir, { recursive: true, force: true }); }
 } else { console.error("Usage: pnpm luma:import todoist [--token-file F] [--skip-project NAME] [--apply]\n       pnpm luma:import notion EXPORT.zip [--apply]"); process.exit(1); }

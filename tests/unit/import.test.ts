@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { expect, test } from "vitest";
-import { planNotion, relink } from "../../lib/import/notion";
+import { linkedPaths, planNotion, relink } from "../../lib/import/notion";
 import { planTodoist, recurrence, type TodoistTask } from "../../lib/import/todoist";
 
 const task = (x: Partial<TodoistTask>): TodoistTask => ({ id: "1", content: "T", description: "", project_id: "p", section_id: null, parent_id: null, labels: [], priority: 1, due: null, ...x });
@@ -43,10 +43,10 @@ test("notion plan strips ids, keeps nesting, tags, properties and callouts", () 
   const plan = planNotion(notionExport()), page = (title: string) => plan.pages.find((p) => p.title === title)!;
   expect(plan.pages).toHaveLength(3);
   expect(page("Trips")).toMatchObject({ key: `notion:${h("a")}`, folder: "Trips", tags: [], body: expect.stringContaining("> ✅\n>\n> **Go in May.**") });
-  expect(page("Lisbon: spring")).toMatchObject({ key: `notion:${h("b")}`, folder: "Trips/Lisbon", body: expect.stringContaining("Tags: not a property here") });
+  expect(page("Lisbon: spring")).toMatchObject({ key: `notion:${h("b")}`, folder: "Trips", body: expect.stringContaining("Tags: not a property here") });
   expect(page("2026-01-02")).toMatchObject({ folder: "Diary", tags: ["Home", "Health"], body: "**Summary:** Rain: all day\n\n- Tea\n- Note: not a property" });
-  expect(plan.files.map((f) => basename(f.path)).sort()).toEqual(["photo (1).png", "unused.png"]);
-  expect(plan.warnings).toEqual([expect.stringMatching(/^1 file\(s\) are not used/), expect.stringMatching(/^1 database/)]);
+  expect(plan.files.map((f) => basename(f.path)).sort()).toEqual([`Diary ${h("c")}.csv`, "photo (1).png", "unused.png"]);
+  expect(plan.warnings).toEqual([expect.stringMatching(/^1 file\(s\) are not used.*unused\.png$/), expect.stringMatching(/^1 database/)]);
 });
 test("notion links point at the imported notes and files, and other text is untouched", () => {
   const plan = planNotion(notionExport()), lisbon = plan.pages.find((p) => p.title.startsWith("Lisbon"))!;
@@ -55,4 +55,26 @@ test("notion links point at the imported notes and files, and other text is unto
   expect(body).toContain("![Harbor (old)](/files/f1)");
   expect(body).toContain("Back to [Trips](/notes?id=Trips), [a site](https://example.test/x.md), [gone](Gone.md)");
   expect(body).toContain(`\`[Trips](../Trips%20${h("a")}.md)\``);
+});
+test("notion plan loses nothing unusual without saying so", () => {
+  const dir = mkdtempSync(join(tmpdir(), "notion-test-"));
+  const write = (path: string, text: string) => { mkdirSync(dirname(join(dir, path)), { recursive: true }); writeFileSync(join(dir, path), text); };
+  const long = "t".repeat(101);
+  write(`.NET notes ${h("1")}.md`, "# .NET notes\n\n[prices](NET/prices.csv) [backup](NET/Export-files.zip) [table](NET/Books%20" + h("2") + ".csv)");
+  write("NET/prices.csv", "a,b\n1,2");
+  write("NET/Export-files.zip", "not really a zip");
+  write(`NET/Books ${h("2")}.csv`, "Name\nshown");
+  write(`NET/Books ${h("2")}_all.csv`, "Name\nshown\nhidden");
+  write(`Alone ${h("3")}.csv`, "Name\nrow");
+  write(`Plan ${h("4")}.csv`, "Name,Tags,Labels");
+  write(`Plan/One ${h("5")}.md`, `# One\n\nTags: ${long}, ok\nLabels: Two (Two%20${h("6")}.md)\n\nText`);
+  write(`Wordy ${h("7")}.md`, `# ${"w".repeat(600)}\n\nText`);
+  const plan = planNotion(dir), page = (start: string) => plan.pages.find((p) => p.title.startsWith(start))!;
+  expect(page(".NET").folder).toBeUndefined();
+  expect(linkedPaths(page(".NET")).every((path) => plan.files.some((f) => f.path === path))).toBe(true);
+  expect(readFileSync(plan.files.find((f) => f.path.includes("Books"))!.source, "utf8")).toContain("hidden");
+  expect(page("One")).toMatchObject({ tags: [], body: expect.stringContaining(`**Tags:** ${long}, ok`) });
+  expect(page("One").body).toContain("**Labels:** Two (Two");
+  expect(page("www")).toMatchObject({ title: "w".repeat(500), body: `${"w".repeat(600)}\n\nText` });
+  expect(plan.warnings[0]).toContain(`Alone ${h("3")}.csv`);
 });

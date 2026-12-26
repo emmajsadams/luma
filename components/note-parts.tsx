@@ -1,6 +1,6 @@
 "use client";
 import { ChevronRight, Folder, FolderOpen, NotebookPen, Pin, RotateCcw } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { NoteSummary } from "../lib/view";
 import { useLuma } from "./provider";
 import { Dialog, Empty } from "./ui";
@@ -32,11 +32,13 @@ export function FolderTree({ notes, folder, onPick }: { notes: NoteSummary[]; fo
 export function FolderDialog({ folder, onClose, onMoved }: { folder: string; onClose: () => void; onMoved: (to: string | null) => void }) {
   const { call, attempt } = useLuma();
   const [name, setName] = useState(folder), [busy, setBusy] = useState(false);
+  const step = useRef<{ to: string | null; after?: number }>({ to: null }); // so trying again after a failure goes on from there
   async function move(event: FormEvent) {
     event.preventDefault(); setBusy(true);
     const to = name.split("/").map((p) => p.trim()).filter(Boolean).join("/") || null;
     // Big folders move in several steps.
-    if (await attempt(async () => { while ((await call<{ more: boolean }>("moveFolder", { from: folder, to })).more); })) { onMoved(to); onClose(); } else setBusy(false);
+    if (step.current.to !== to) step.current = { to };
+    if (await attempt(async () => { for (let more = true; more;) { const r = await call<{ more: boolean; after?: number }>("moveFolder", { from: folder, to, after: step.current.after }); more = r.more; step.current.after = r.after; } })) { onMoved(to); onClose(); } else setBusy(false);
   }
   return <Dialog title="Rename or move folder" onClose={onClose}><form className="form" onSubmit={(e) => void move(e)}>
     <label>Folder<input autoFocus value={name} maxLength={300} onChange={(e) => setName(e.target.value)} /></label>
