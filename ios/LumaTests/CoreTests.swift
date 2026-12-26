@@ -61,6 +61,25 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(plan.late, [])
     }
 
+    func testAReminderStaysCurrentWhenItsTaskCatchesUpToIt() {
+        let daily = Recurrence(every: 1, unit: "day"), monday = Day.date("2026-03-09T12:00", zone: utc)!, tuesday = Day.date("2026-03-10T09:20", zone: utc)!
+        func pills(_ day: String) -> LumaTask { LumaTask(id: "p", title: "Pills", dueDate: day, remindAt: day + "T09:00", recurrence: daily) }
+        let fired = ReminderPlan(tasks: [pills("2026-03-09")], known: [], now: monday, zone: utc).upcoming[0]
+        XCTAssertEqual(fired.at, "2026-03-10T09:00")
+        XCTAssertTrue(ReminderPlan(tasks: [pills("2026-03-10")], known: [], now: tuesday, zone: utc).isCurrent(fired.keys), "Monday was done elsewhere; Tuesday still needs doing")
+        XCTAssertFalse(ReminderPlan(tasks: [pills("2026-03-11")], known: [], now: tuesday, zone: utc).isCurrent(fired.keys), "Tuesday is done too")
+    }
+
+    func testDailyTasksDoNotCrowdOutAOneOff() {
+        let now = Day.date("2026-03-10T12:00", zone: utc)!
+        var tasks = (1...20).map { LumaTask(id: "d\($0)", title: "Daily", dueDate: "2026-03-11", remindAt: "2026-03-11T09:00", recurrence: Recurrence(every: 1, unit: "day")) }
+        tasks.append(LumaTask(id: "once", title: "Once", remindAt: "2026-03-25T09:00"))
+        let plan = ReminderPlan(tasks: tasks, known: [], now: now, zone: utc)
+        XCTAssertEqual(plan.upcoming.count, ReminderPlan.capacity)
+        XCTAssertTrue(plan.upcoming.contains { $0.taskId == "once" })
+        XCTAssertEqual(plan.upcoming.map(\.at), plan.upcoming.map(\.at).sorted())
+    }
+
     func testOccurrencesMatchTheServer() {
         XCTAssertEqual(Day.occurrence(1, after: "2026-01-31", Recurrence(every: 1, unit: "month")), "2026-02-28")
         XCTAssertEqual(Day.occurrence(2, after: "2026-01-31", Recurrence(every: 1, unit: "month")), "2026-03-31")
@@ -93,10 +112,10 @@ final class CoreTests: XCTestCase {
         await store.refresh()
         let ferns = store.tasks.first { $0.id == "1" }!
         let key = ReminderPlan.key("1", ferns.remindAt!)
-        try await store.completeFromReminder(taskId: "1", key: key)
+        try await store.completeFromReminder(taskId: "1", keys: [key])
         let next = store.tasks.first { $0.id == "1" }!
         XCTAssertEqual(next.dueDate, Day.add(7, to: ferns.dueDate!))
-        do { try await store.completeFromReminder(taskId: "1", key: key); XCTFail("should say it changed") } catch {}
+        do { try await store.completeFromReminder(taskId: "1", keys: [key]); XCTFail("should say it changed") } catch {}
         XCTAssertEqual(store.tasks.first { $0.id == "1" }, next)
         try await store.undoComplete(store.undo!)
         XCTAssertEqual(store.tasks.first { $0.id == "1" }?.remindAt, ferns.remindAt)

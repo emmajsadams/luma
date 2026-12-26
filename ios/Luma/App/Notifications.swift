@@ -57,7 +57,7 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         guard await allowed() else { return 0 }
         let plan = ReminderPlan(tasks: tasks, known: Set(defaults.stringArray(forKey: "knownReminders") ?? []), now: Date())
         let wanted = Set(plan.upcoming.map { Self.prefix + $0.id })
-        func outdated(_ request: UNNotificationRequest) -> Bool { (request.content.userInfo["key"] as? String).map { !plan.current.contains($0) } ?? false }
+        func outdated(_ request: UNNotificationRequest) -> Bool { (request.content.userInfo["keys"] as? [String]).map { !plan.isCurrent($0) } ?? false }
         let stale = await center.pendingNotificationRequests().filter { outdated($0) || ($0.identifier.hasPrefix(Self.prefix) && !wanted.contains($0.identifier)) }
         center.removePendingNotificationRequests(withIdentifiers: stale.map(\.identifier))
         let finished = await center.deliveredNotifications().map(\.request).filter(outdated)
@@ -66,12 +66,12 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         var known = plan.known
         for item in plan.upcoming {
             guard let when = Day.components(item.at) else { continue }
-            let request = UNNotificationRequest(identifier: Self.prefix + item.id, content: content(item), trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false))
+            let request = UNNotificationRequest(identifier: Self.prefix + item.id, content: content(title: item.title, task: item.taskId, keys: item.keys), trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false))
             // Not remembered if iOS refused it, so it is shown late rather than lost.
             do { try await center.add(request) } catch { known.remove(item.id) }
         }
         for item in plan.late {
-            let content = content(item)
+            let content = content(title: item.title, task: item.taskId, keys: item.keys)
             content.subtitle = "Was due \(Day.reminderLabel(item.at, dueDate: Day.string(Date())))"
             do { try await center.add(UNNotificationRequest(identifier: Self.prefix + item.id, content: content, trigger: nil)) } catch { known.remove(item.id) }
         }
@@ -79,14 +79,14 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         return plan.tasksAhead
     }
 
-    private func content(_ item: ReminderPlan.Item) -> UNMutableNotificationContent {
+    private func content(title: String, task: String, keys: [String]) -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
-        content.title = item.title
+        content.title = title
         content.sound = .default
         content.categoryIdentifier = "task"
         content.threadIdentifier = "reminders"
         content.interruptionLevel = .active
-        content.userInfo = ["task": item.taskId, "key": item.key]
+        content.userInfo = ["task": task, "keys": keys]
         return content
     }
 
@@ -106,29 +106,28 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
         let content = response.notification.request.content, action = response.actionIdentifier
-        let task = content.userInfo["task"] as? String, key = content.userInfo["key"] as? String, title = content.title
+        let task = content.userInfo["task"] as? String, keys = content.userInfo["keys"] as? [String], title = content.title
         Task { @MainActor in
             if action == UNNotificationDefaultActionIdentifier { Store.shared.openedTask = task }
-            if let task, let key {
-                if action == "done" { await markDone(task: task, key: key, title: title) }
-                if action == "snooze" { await snooze(task: task, key: key, title: title) }
+            if let task, let keys {
+                if action == "done" { await markDone(task: task, keys: keys, title: title) }
+                if action == "snooze" { await snooze(task: task, keys: keys, title: title) }
             }
             done()
         }
     }
 
-    private func markDone(task: String, key: String, title: String) async {
-        do { try await Store.shared.completeFromReminder(taskId: task, key: key) }
+    private func markDone(task: String, keys: [String], title: String) async {
+        do { try await Store.shared.completeFromReminder(taskId: task, keys: keys) }
         catch {
             let content = UNMutableNotificationContent()
             content.title = "Not marked done: \(title)"
             content.body = error.localizedDescription
             content.userInfo = ["task": task]
-            try? await center.add(UNNotificationRequest(identifier: "failed:\(key)", content: content, trigger: nil))
+            try? await center.add(UNNotificationRequest(identifier: "failed:\(task)", content: content, trigger: nil))
         }
     }
-    private func snooze(task: String, key: String, title: String) async {
-        let item = ReminderPlan.Item(taskId: task, title: title, at: "", key: key)
-        try? await center.add(UNNotificationRequest(identifier: Self.snoozePrefix + key, content: content(item), trigger: UNTimeIntervalNotificationTrigger(timeInterval: 3600, repeats: false)))
+    private func snooze(task: String, keys: [String], title: String) async {
+        try? await center.add(UNNotificationRequest(identifier: Self.snoozePrefix + (keys.last ?? task), content: content(title: title, task: task, keys: keys), trigger: UNTimeIntervalNotificationTrigger(timeInterval: 3600, repeats: false)))
     }
 }

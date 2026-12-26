@@ -22,6 +22,9 @@ final class Store {
     var pendingConnection: Connection?
     /// A task to show because its notification was tapped.
     var openedTask: String?
+    /// How many forms with unsaved text are open.
+    var editors = 0
+    var isEditing: Bool { editors > 0 }
 
     let isDemo: Bool
     private var api: LumaAPI?
@@ -119,12 +122,14 @@ final class Store {
     }
 
     /// Runs a change and reports a failure instead of hiding it. True if it was saved.
+    /// A form passes `report` to show the message itself.
     @discardableResult
-    func attempt(_ change: () async throws -> Void) async -> Bool {
+    func attempt(report: ((String) -> Void)? = nil, _ change: () async throws -> Void) async -> Bool {
+        let report = report ?? { self.failure = $0 }
         do { try await change(); return true }
         catch is CancellationError { return false }
-        catch LumaError.unreachable { failure = "Can't reach Luma, so this may not have been saved. Check that Tailscale is on and your Mac is awake, then try again."; return false }
-        catch { failure = error.localizedDescription; await refresh(); return false }
+        catch LumaError.unreachable { report("Can't reach Luma, so this may not have been saved. Check that Tailscale is on and your Mac is awake, then try again."); return false }
+        catch { report(error.localizedDescription); await refresh(); return false }
     }
 
     private func apply(_ changed: [LumaTask]) async {
@@ -180,10 +185,10 @@ final class Store {
     }
 
     /// A reminder may be old. If the task moved since, say so rather than complete the wrong occurrence.
-    func completeFromReminder(taskId: String, key: String) async throws {
+    func completeFromReminder(taskId: String, keys: [String]) async throws {
         try await reload()
         guard let task = tasks.first(where: { $0.id == taskId }) else { return } // already finished or deleted
-        guard let remindAt = task.remindAt, ReminderPlan.key(taskId, remindAt) == key else {
+        guard let remindAt = task.remindAt, keys.contains(ReminderPlan.key(taskId, remindAt)) else {
             throw LumaError.rejected("The task was changed or already done after this reminder. Open it to check.")
         }
         try await complete(task)

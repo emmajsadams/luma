@@ -22,9 +22,10 @@ struct RootView: View {
         .task { await store.syncReminders(); await store.refresh() }
         .onChange(of: store.openedTask, initial: true) { _, id in open(id) }
         .onChange(of: store.tasks) { open(store.openedTask) }
+        .onChange(of: store.isEditing) { open(store.openedTask) }
         .sheet(item: $opened) { TaskEditor(task: $0) }
-        .modifier(FailureAlert())
-        .alert("Connect to this Luma?", isPresented: Binding { store.pendingConnection != nil } set: { if !$0 { store.pendingConnection = nil } }, presenting: store.pendingConnection) { new in
+        .modifier(FailureAlert(text: Binding { store.isEditing ? nil : store.failure } set: { store.failure = $0 }))
+        .alert("Connect to this Luma?", isPresented: Binding { store.pendingConnection != nil && !store.isEditing } set: { if !$0 { store.pendingConnection = nil } }, presenting: store.pendingConnection) { new in
             Button("Connect") { Task { await store.attempt { try await store.connect(new) } } }
             Button("Cancel", role: .cancel) {}
         } message: { new in
@@ -33,21 +34,26 @@ struct RootView: View {
     }
 
     private func open(_ id: String?) {
-        guard let id, let task = store.tasks.first(where: { $0.id == id }) else { return }
+        // Presenting anything over an open editor would close it and lose what was typed, so wait until it is done.
+        guard !store.isEditing, opened == nil, let id, let task = store.tasks.first(where: { $0.id == id }) else { return }
         store.openedTask = nil
         opened = task
     }
 }
 
-/// Sheets need their own copy: an alert behind a sheet never appears.
+/// Each screen shows its own message. Two alerts sharing one would both try to appear, and the one behind a sheet closes the sheet.
 struct FailureAlert: ViewModifier {
-    @Environment(Store.self) private var store
-    var active = true
+    @Binding var text: String?
     func body(content: Content) -> some View {
-        content.alert("That didn't work", isPresented: Binding { active && store.failure != nil } set: { if !$0 { store.failure = nil } }) {
+        content.alert("That didn't work", isPresented: Binding { text != nil } set: { if !$0 { text = nil } }, presenting: text) { _ in
             Button("OK") {}
-        } message: { Text(store.failure ?? "") }
+        } message: { Text($0) }
     }
+}
+/// For a form with unsaved text: holds back everything the main screen would present until the form closes.
+struct Editing: ViewModifier {
+    @Environment(Store.self) private var store
+    func body(content: Content) -> some View { content.onAppear { store.editors += 1 }.onDisappear { store.editors -= 1 } }
 }
 
 /// Says plainly when the list may be out of date.

@@ -9,6 +9,7 @@ struct TaskEditor: View {
     @State private var original: TaskDraft
     @State private var saving = false
     @State private var confirmDiscard = false
+    @State private var problem: String?
     @State private var requestId = UUID().uuidString
     @State private var tried = false
     @FocusState private var titleFocused: Bool
@@ -67,7 +68,8 @@ struct TaskEditor: View {
             .interactiveDismissDisabled(draft != original || saving)
             .onAppear { if task == nil { titleFocused = true } }
         }
-        .modifier(FailureAlert())
+        .modifier(FailureAlert(text: $problem))
+        .modifier(Editing())
     }
 
     private var suggestedReminder: String {
@@ -82,7 +84,7 @@ struct TaskEditor: View {
     private func save() {
         saving = true
         Task {
-            let saved = await store.attempt {
+            let saved = await store.attempt(report: { problem = $0 }) {
                 if let task { try await saveEdit(task) } else {
                     let retry = tried
                     tried = true

@@ -74,6 +74,24 @@ final class LumaUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Send the invoice"].exists)
     }
 
+    /// Tapping a notification goes through the same gate, and cannot be done from here.
+    @MainActor func testNothingInterruptsAnOpenEditor() {
+        start("-demo")
+        XCTAssertTrue(app.buttons["Add task"].waitForExistence(timeout: 20))
+        app.buttons["Add task"].tap()
+        let title = app.descendants(matching: .any)["title"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        title.tap(); title.typeText("Buy stamps")
+        app.open(URL(string: "luma://connect?url=https://luma.test/mcp&token=luma_" + String(repeating: "a", count: 43))!)
+        let question = app.alerts["Connect to this Luma?"]
+        XCTAssertFalse(question.waitForExistence(timeout: 4))
+        XCTAssertEqual(title.value as? String, "Buy stamps")
+        app.buttons["Cancel"].tap()
+        app.buttons["Discard"].firstMatch.tap()
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        question.buttons["Cancel"].tap()
+    }
+
     @MainActor func testUnpairedPhoneExplainsHowToConnect() {
         start()
         XCTAssertTrue(app.staticTexts["Connect to your Luma"].waitForExistence(timeout: 20))

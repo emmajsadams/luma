@@ -73,6 +73,7 @@ private struct NoteEditor: View {
     @State private var text: String
     @State private var saving = false
     @State private var confirmDiscard = false
+    @State private var problem: String?
     @State private var requestId = UUID().uuidString
 
     init(note: Note?, onSave: @escaping (Note) -> Void) {
@@ -103,12 +104,13 @@ private struct NoteEditor: View {
                 Button("Keep editing", role: .cancel) {}
             } message: { _ in Text("Nothing has been saved. Replacing it discards the other change. Using the other version discards what you typed.") }
         }
-        .modifier(FailureAlert())
+        .modifier(FailureAlert(text: $problem))
+        .modifier(Editing())
     }
     private func save() {
         saving = true
         Task {
-            let saved = await store.attempt {
+            let saved = await store.attempt(report: { problem = $0 }) {
                 if let note {
                     do { onSave(try await store.saveNote(note, title: title, body: text)) }
                     catch LumaError.conflict { theirs = try await store.note(note.id); throw CancellationError() }
