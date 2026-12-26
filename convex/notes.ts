@@ -27,15 +27,22 @@ export const find = query({
     const owner = await requireOwner(ctx);
     const limit = Math.min(Math.max(1, Math.floor(args.limit ?? 20)), 100);
     const search = args.text?.trim();
-    const rows = search
-      ? (await ctx.db.query("notes").withSearchIndex("search", (q) => q.search("searchText", search).eq("owner", owner)).take(100)).map(summary)
+    let partial = false, read = 0;
+    const searched: ReturnType<typeof summary>[] = [];
+    // Best matches first, stopping before Convex's limit on how much one query may read (each note's text is stored twice).
+    if (search) for await (const n of ctx.db.query("notes").withSearchIndex("search", (q) => q.search("searchText", search).eq("owner", owner))) {
+      searched.push(summary(n));
+      read += 2 * new TextEncoder().encode(n.searchText).length;
+      if (searched.length === 100 || read > 6_000_000) { partial = true; break; }
+    }
+    const rows = search ? searched
       : (await ctx.db.query("noteCards").withIndex("by_owner", (q) => (args.trashed ? q.eq("owner", owner).gt("trashedAt", 0) : q.eq("owner", owner).eq("trashedAt", undefined))).order("desc").take(5000)).map(cardView);
     const folder = args.folder?.toLowerCase();
     const matches = rows.filter((n) =>
       n.trashed === (args.trashed ?? false) &&
       (!folder || n.folder?.toLowerCase() === folder || n.folder?.toLowerCase().startsWith(`${folder}/`)) &&
       (!args.tag || n.tags.some((t) => t.toLowerCase() === args.tag!.toLowerCase())));
-    const page = { notes: matches.slice(0, limit), total: matches.length, truncated: matches.length > limit };
+    const page = { notes: matches.slice(0, limit), total: matches.length, truncated: matches.length > limit, ...(partial ? { partial } : {}) };
     if (!search || args.trashed) return page;
     // Search matches words, not meaning: "wifi" misses a note titled "Guest network". Show what it may have missed.
     const found = new Set(matches.map((n) => n.id));

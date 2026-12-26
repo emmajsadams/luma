@@ -60,6 +60,6 @@ export function SettingsPage() {
     <section className="card"><h2>Appearance</h2><div className="segmented" role="group" aria-label="Appearance">{[["auto", "Match device"], ["light", "Light"], ["dark", "Dark"]].map(([value, label]) => <button key={value} aria-pressed={theme === value} onClick={() => chooseTheme(value)}>{label}</button>)}</div></section>
     <section className="card"><h2>Apple Calendar</h2><CalendarLinks /></section>
     <section className="card"><h2>This browser</h2><p>Signing out removes this browser’s access. To cancel its token for good, run <code>pnpm luma:token revoke</code> on the Mac that runs {BRAND}.</p>
-      <button onClick={() => void attempt(async () => { if (drafts.all().length && !confirm("Some note text isn’t saved yet. Sign out and discard it?")) return; const r = await fetch("/api/session", { method: "DELETE", headers: { "content-type": "application/json" } }); if (!r.ok) throw new Error("Couldn’t sign out."); drafts.clear(); location.assign("/sign-in"); })}><LogOut size={16} />Sign out</button></section>
+      <button onClick={() => void attempt(async () => { if (drafts.any() && !confirm("Some note text isn’t saved yet. Sign out and discard it?")) return; const r = await fetch("/api/session", { method: "DELETE", headers: { "content-type": "application/json" } }); if (!r.ok) throw new Error("Couldn’t sign out."); drafts.clear(); location.assign("/sign-in"); })}><LogOut size={16} />Sign out</button></section>
   </>;
 }

@@ -30,9 +30,9 @@ export function useEvents(from: string, to: string, keep = false) {
 }
 
 type Draft = { event: Event | null; start: string; end: string };
-type Fields = Pick<Event, "title" | "location" | "description" | "allDay" | "start" | "end" | "recurrence">;
-const fieldsOf = (e: Event): Fields => ({ title: e.title, location: e.location, description: e.description, allDay: e.allDay, start: e.series?.start ?? e.start, end: e.series?.end ?? e.end, recurrence: e.recurrence });
-const KEYS = ["title", "location", "description", "allDay", "start", "end", "recurrence"] as const, TIMES: readonly string[] = ["allDay", "start", "end"];
+type Fields = Pick<Event, "title" | "location" | "description" | "allDay" | "start" | "end" | "timeZone" | "recurrence">;
+const fieldsOf = (e: Event): Fields => ({ title: e.title, location: e.location, description: e.description, allDay: e.allDay, start: e.series?.start ?? e.start, end: e.series?.end ?? e.end, timeZone: e.timeZone, recurrence: e.recurrence });
+const KEYS = ["title", "location", "description", "allDay", "start", "end", "timeZone", "recurrence"] as const, TIMES: readonly string[] = ["allDay", "start", "end", "timeZone"];
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const HOUR = 52;
 
@@ -141,7 +141,7 @@ const REPEATS: Recurrence["unit"][] = ["day", "weekday", "week", "month", "year"
 function EventDialog({ draft, onClose }: { draft: Draft; onClose: () => void }) {
   const { call, attempt, toast } = useLuma();
   const old = draft.event;
-  const [form, setForm] = useState<Fields>(() => (old ? fieldsOf(old) : { title: "", location: "", description: "", allDay: false, start: draft.start, end: draft.end, recurrence: null }));
+  const [form, setForm] = useState<Fields>(() => (old ? fieldsOf(old) : { title: "", location: "", description: "", allDay: false, start: draft.start, end: draft.end, timeZone: zone(), recurrence: null }));
   const [first, setFirst] = useState(form); // what this form started from, or last took in from elsewhere
   const [version, setVersion] = useState(old?.version);
   const [saving, setSaving] = useState(false);
@@ -149,7 +149,7 @@ function EventDialog({ draft, onClose }: { draft: Draft; onClose: () => void }) 
   const set = (change: Partial<typeof form>) => setForm((f) => ({ ...f, ...change }));
   const dirty = JSON.stringify(form) !== JSON.stringify(first);
   const close = () => { if (!dirty || confirm("Discard your changes?")) onClose(); };
-  const elsewhere = old && !old.allDay && old.timeZone !== zone() ? old.timeZone : null;
+  const elsewhere = old && !form.allDay && form.timeZone !== zone() ? form.timeZone : null;
   function setAllDay(allDay: boolean) {
     // An event until midnight does not reach into the next day.
     const last = form.end.endsWith("T00:00") && form.end.slice(0, 10) > form.start.slice(0, 10) ? addDays(form.end, -1) : form.end.slice(0, 10);

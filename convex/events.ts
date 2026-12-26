@@ -29,7 +29,8 @@ function check(e: { title: string; description: string; location: string; start:
   if (e.end < e.start) fail("The event ends before it starts");
   if (timed(e.start) && e.end === e.start) fail("A timed event must end after it starts");
   if (Date.parse(e.end.slice(0, 10)) - Date.parse(e.start.slice(0, 10)) > 366 * 86_400_000) fail("An event can last at most a year");
-  try { new Intl.DateTimeFormat("en-US", { timeZone: e.timeZone }); } catch { fail(`Unknown time zone "${e.timeZone}": use a name such as America/Los_Angeles`); }
+  // Offsets such as +05:30 are accepted by Intl but are not names, and calendar files cannot hold them.
+  try { if (!/^[A-Za-z]/.test(e.timeZone)) throw new Error(); new Intl.DateTimeFormat("en-US", { timeZone: e.timeZone }); } catch { fail(`Unknown time zone "${e.timeZone}": use a name such as America/Los_Angeles`); }
   const r = e.recurrence;
   if (r) {
     if (!Number.isInteger(r.every) || r.every < 1 || r.every > 365) fail("recurrence.every must be a whole number from 1 to 365");

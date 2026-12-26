@@ -57,6 +57,7 @@ const feedEvent = (e: Partial<FeedEvent>): FeedEvent => ({ id: "e", title: "x", 
 test.each<[string, string, string, Rule, string?]>([
   ["daily across both clock changes", "2026-01-05T09:30", "2026-01-05T10:15", { every: 1, unit: "day" }],
   ["every third day, overnight", "2025-06-01T22:00", "2025-06-02T06:30", { every: 3, unit: "day" }],
+  ["every night, starting the night the clocks change", "2026-03-07T22:00", "2026-03-08T06:00", { every: 1, unit: "day" }],
   ["weekdays, starting on a Saturday", "2026-01-03T08:00", "2026-01-03T09:00", { every: 1, unit: "weekday" }],
   ["every other week until a date", "2026-01-07T18:00", "2026-01-07T19:00", { every: 2, unit: "week", until: "2026-07-22" }],
   ["the 31st of every month", "2025-12-31", "2025-12-31", { every: 1, unit: "month" }],
@@ -99,7 +100,7 @@ test("events: defaults, moving keeps the length, bad input is refused", async ()
   expect(e).toMatchObject({ end: "2026-03-11T00:30", allDay: false, timeZone: zone });
   expect((await me.mutation(api.events.update, { updates: [{ id: e.id, start: "2026-03-12T09:00" }] }))[0]).toMatchObject({ end: "2026-03-12T10:00", version: 2 });
   expect((await me.mutation(api.events.update, { updates: [{ id: e.id, start: "2026-03-14" }] }))[0]).toMatchObject({ allDay: true, end: "2026-03-14" });
-  for (const bad of [{ start: "2026-02-30" }, { start: "2026-03-10", end: "2026-03-09" }, { start: "2026-03-10", end: "2026-03-10T09:00" }, { start: "2026-03-10T09:00", timeZone: "Mars/Base" }, { start: "2026-03-10", recurrence: { every: 0, unit: "day" as const } }])
+  for (const bad of [{ start: "2026-02-30" }, { start: "2026-03-10", end: "2026-03-09" }, { start: "2026-03-10", end: "2026-03-10T09:00" }, { start: "2026-03-10T09:00", timeZone: "Mars/Base" }, { start: "2026-03-10T09:00", timeZone: "+05:30" }, { start: "2026-03-10", recurrence: { every: 0, unit: "day" as const } }])
     await expect(me.mutation(api.events.create, { timeZone: zone, events: [{ title: "x", ...bad }] })).rejects.toThrow();
   await expect(me.mutation(api.events.update, { updates: [{ id: e.id, title: "x", expectedVersion: 1 }] })).rejects.toThrow("Conflict");
 });

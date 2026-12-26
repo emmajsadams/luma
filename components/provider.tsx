@@ -91,7 +91,7 @@ export function LumaProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const send = () => void pushAll(call);
-    const warn = (e: BeforeUnloadEvent) => { if (!leaving && drafts.all().length) { send(); e.preventDefault(); } };
+    const warn = (e: BeforeUnloadEvent) => { if (!leaving && drafts.here()) { send(); e.preventDefault(); } };
     send();
     const timer = setInterval(send, 8000);
     window.addEventListener("online", send); window.addEventListener("beforeunload", warn);

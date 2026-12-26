@@ -80,19 +80,24 @@ export async function ensureBackend() {
 }
 
 const liveFile = join(dir, "web-live");
+const servingFile = join(dir, "web-serving");
 const live = () => (existsSync(liveFile) ? readFileSync(liveFile, "utf8").trim() : "");
 /** Builds the web app, then copies it for the service to run, so neither a failed build nor later ones touch the running copy. */
 export async function buildWeb() {
   await new Promise<void>((done, stop) => spawn(join(root, "node_modules/.bin/next"), ["build"], { cwd: root, stdio: "inherit" }).on("exit", (code) => (code === 0 ? done() : stop(new Error("The web app did not build. Whatever was running before still is.")))));
   // Beside .next, because its links to node_modules are relative.
-  const next = live() === ".next-live-a" ? ".next-live-b" : ".next-live-a";
+  const serving = existsSync(servingFile) ? readFileSync(servingFile, "utf8").trim() : live(); // may be older than live, if an install stopped halfway
+  const next = serving === ".next-live-a" ? ".next-live-b" : ".next-live-a";
   rmSync(join(root, next), { recursive: true, force: true });
   cpSync(join(root, ".next"), join(root, next), { recursive: true, verbatimSymlinks: true, filter: (from) => !/\.next\/(cache|dev)(\/|$)/.test(from) });
   writeFileSync(liveFile, next);
 }
 /** The built web app, on loopback only; Tailscale is what other devices reach. */
-export const startWeb = (options: SpawnOptions) => spawn(join(root, "node_modules/.bin/next"), ["start", "--hostname", "127.0.0.1", "--port", String(WEB_PORT)],
-  { cwd: root, ...options, env: { ...process.env, LUMA_SITE_URL: localSite(), LUMA_DIST: live() || ".next" } });
+export function startWeb(options: SpawnOptions) {
+  writeFileSync(servingFile, live());
+  return spawn(join(root, "node_modules/.bin/next"), ["start", "--hostname", "127.0.0.1", "--port", String(WEB_PORT)],
+    { cwd: root, ...options, env: { ...process.env, LUMA_SITE_URL: localSite(), LUMA_DIST: live() || ".next" } });
+}
 
 export async function newKey() {
   const { privateKey, publicKey } = await generateKeyPair("ES256", { extractable: true });

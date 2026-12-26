@@ -107,7 +107,8 @@ test("notes save themselves, and a clash asks instead of overwriting", async ({ 
 });
 
 test.describe("offline", () => {
-  test.use({ expectedError: /status of 502/ });
+  // 409: a closing tab's last save can arrive without an answer. The next tab tries again, finds its own text, and goes on.
+  test.use({ expectedError: /status of (502|409)/ });
   test("a note that cannot be saved is kept, and saves when the connection returns", async ({ page, device }) => {
   const { id } = await device.call<{ id: string }>("createNote", { title: "Draft", body: "One" });
   await page.goto(`/notes?id=${id}`);
@@ -121,6 +122,22 @@ test.describe("offline", () => {
   // Without opening the note again.
   await expect.poll(async () => (await device.call<{ body: string }>("note", { id })).body, { timeout: 15_000 }).toBe("One and two");
   await expect(page.getByText("aren’t saved yet")).toHaveCount(0);
+  });
+  test("text left in a closed tab is there when the note opens in a new one", async ({ page, device, context }) => {
+    const { id } = await device.call<{ id: string }>("createNote", { title: "Essay", body: "One" });
+    const down = (p: typeof page) => p.route("**/api/luma", (route) => (route.request().postData()?.includes("updateNote") ? route.fulfill({ status: 502, contentType: "application/json", body: '{"error":"Down"}' }) : route.continue()));
+    const closing = await context.newPage();
+    await down(closing); await down(page);
+    await closing.goto(`/notes?id=${id}`);
+    await closing.getByRole("button", { name: "Edit" }).click();
+    await closing.getByLabel("Note text").fill("One. An hour of writing");
+    await expect(closing.locator(".save-state")).toHaveText("Not saved yet");
+    await closing.close();
+    await page.goto(`/notes?id=${id}`);
+    await expect(page.locator(".prose")).toContainText("An hour of writing");
+    await page.unroute("**/api/luma");
+    await expect(page.locator(".save-state")).toHaveText("Saved", { timeout: 12_000 });
+    expect((await device.call<{ body: string }>("note", { id })).body).toBe("One. An hour of writing");
   });
   test("events load again by themselves after a failure", async ({ page, device }) => {
     await device.call("createEvents", { timeZone: "America/Los_Angeles", events: [{ title: "Matinee", start: `${today()}T14:00` }] });

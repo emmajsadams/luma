@@ -35,7 +35,7 @@ Each deployment has its own signing key (`LUMA_JWKS`, `LUMA_SIGNING_KEY`). `CLER
     pnpm luma:install     # start at login, restart if it stops, back up nightly at 3:30
     pnpm luma:backup      # back up now
 
-Backups go to `~/Library/Application Support/Luma/backups`, and the newest 30 are kept. They are on the same disk, so they cover mistakes, not a dead drive; copy them elsewhere for that. To restore: `pnpm exec convex import --replace-all FILE.zip --env-file .luma/deploy.env`, which overwrites everything in Luma.
+Backups go to `~/Library/Application Support/Luma/backups`, and the newest 30 are kept. They are on the same disk, so they cover mistakes, not a dead drive; copy them elsewhere for that. To restore: `pnpm exec convex import --replace-all FILE.zip --env-file .luma/deploy.env`, which overwrites everything in Luma. Then run `pnpm luma:setup`; without it, notes from backups made before the web app existed stay missing from lists.
 
 ## Reaching it from other machines
 

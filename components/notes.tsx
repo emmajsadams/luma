@@ -14,12 +14,12 @@ export function NotesPage() {
   const { data, call, attempt } = useLuma();
   const router = useRouter(), openId = useSearchParams().get("id");
   const [search, setSearch] = useState("");
-  const [found, setFound] = useState<{ text: string; ids: Set<string> } | null>(null);
+  const [found, setFound] = useState<{ text: string; ids: Set<string>; partial: boolean } | null>(null);
   const [folder, setFolder] = useState<string | null>(null);
   const text = search.trim();
   useEffect(() => {
     if (!text) return;
-    const timer = setTimeout(() => { call<{ notes: NoteSummary[] }>("notes", { text, limit: 100 }).then((r) => setFound({ text, ids: new Set(r.notes.map((n) => n.id)) }), () => {}); }, 250);
+    const timer = setTimeout(() => { call<{ notes: NoteSummary[]; total: number; partial?: boolean }>("notes", { text, limit: 100 }).then((r) => setFound({ text, ids: new Set(r.notes.map((n) => n.id)), partial: r.notes.length < r.total || !!r.partial }), () => setFound({ text, ids: new Set(), partial: true })); }, 250);
     return () => clearTimeout(timer);
   }, [text, call]);
   if (!data) return <Loading />;
@@ -39,6 +39,7 @@ export function NotesPage() {
       <ul>{list.map((n) => <li key={n.id}><button aria-current={n.id === openId ? "true" : undefined} onClick={() => router.push(`/notes?id=${n.id}`)}>
         <strong>{n.title}</strong><span>{n.preview.replace(/[#*_>`~-]+/g, " ").replace(/\s+/g, " ").trim() || "Empty note"}</span>
         <small>{new Date(n.updatedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}{n.folder && <><Folder size={12} />{n.folder}</>}</small></button></li>)}</ul>
+      {text && found?.text === text && found.partial && <p className="hint">Some long notes were not searched all the way through. Add another word to narrow it down.</p>}
       {!list.length && <Empty title={text ? "No notes match" : "No notes yet"}>{text ? undefined : "Write one here, or ask any connected AI to save one."}</Empty>}
     </div>
     <div className="note-pane">{openId ? <NoteEditor key={openId} id={openId} onClose={() => router.push("/notes")} /> : <Empty title="Pick a note to read">Or start a new one.</Empty>}</div>
@@ -94,7 +95,7 @@ function NoteEditor({ id, onClose }: { id: string; onClose: () => void }) {
     s.left = false;
     editing.add(id);
     // After any save still running from the last time this note was open.
-    void inTurn(id, () => call<Note>("note", { id })).then((note) => {
+    void inTurn(id, async () => { await drafts.recover(id); return call<Note>("note", { id }); }).then((note) => {
       if (s.left) return;
       const kept = drafts.get(id);
       if (kept) { show(kept.base, kept); setStatus("typing"); void save(); } else show(note);

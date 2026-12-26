@@ -132,9 +132,10 @@ export function toICS(name: string, events: FeedEvent[], tasks: FeedTask[], from
       first = second;
     }
     if (e.allDay) { add(e.id, e.updatedAt, [...once(e, first), rrule(rule, null), ...text]); continue; }
+    // A length, not an end: programs repeat the first occurrence's exact length, which a clock change that night would make an hour off for good.
     const known = zones.get(e.timeZone);
     if (!known || first.start < known) zones.set(e.timeZone, first.start);
-    add(e.id, e.updatedAt, [`DTSTART;TZID=${e.timeZone}:${compact(first.start)}`, `DTEND;TZID=${e.timeZone}:${compact(first.end)}`, rrule(rule, e.timeZone), ...text]);
+    add(e.id, e.updatedAt, [`DTSTART;TZID=${e.timeZone}:${compact(first.start)}`, `DURATION:PT${Math.round((Date.parse(`${first.end}:00Z`) - Date.parse(`${first.start}:00Z`)) / 60_000)}M`, rrule(rule, e.timeZone), ...text]);
   }
   for (const t of tasks) if (t.dueDate >= from && t.dueDate <= to) {
     add(`task-${t.id}`, t.updatedAt, [`DTSTART;VALUE=DATE:${compact(t.dueDate)}`, `DTEND;VALUE=DATE:${compact(addDays(t.dueDate, 1))}`, `SUMMARY:${escape(`☐ ${t.title}`)}`, ...(t.description ? [`DESCRIPTION:${escape(t.description)}`] : []), "TRANSP:TRANSPARENT"]);
