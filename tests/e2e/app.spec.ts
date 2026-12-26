@@ -292,8 +292,10 @@ test("signing out and foreign requests are refused", async ({ page, device, play
 
 test("the bundled fonts load", async ({ page }) => {
   await page.goto("/");
-  for (const font of ["Zen Kaku Gothic New", "M PLUS 1 Code Variable"])
-    expect(await page.evaluate(async (name) => (await document.fonts.load(`16px "${name}"`, "a日")).map((f) => f.status), font), font).toEqual(["loaded", "loaded"]); // Latin and Japanese
+  // The families come from the page's own styles, so a wrong name there fails too.
+  const load = (variable: string, weight: number) => page.evaluate(async ([variable, weight]) => (await document.fonts.load(`${weight} 16px ${getComputedStyle(document.body).getPropertyValue(String(variable))}`, "a日")).map((f) => `${f.family.replace(/"/g, "")} ${f.status}`), [variable, weight] as const);
+  for (const weight of [400, 500, 700]) expect(await load("--font-text", weight)).toEqual(["Zen Kaku Gothic New loaded", "Zen Kaku Gothic New loaded"]);
+  expect(await load("--font-code", 400)).toEqual(["M PLUS 1 Code Variable loaded", "M PLUS 1 Code Variable loaded"]);
 });
 test("looks right with a full day", async ({ page, device }) => {
   const day = today(), on = (n: number) => addDays(day, n);
