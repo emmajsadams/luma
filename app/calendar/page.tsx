@@ -1,3 +1,6 @@
-export default function Page() {
-  return <section className="intro"><h1>Calendar</h1><p>Calendar is not yet available. No sample or local events are shown.</p></section>;
-}
+import { Suspense } from "react";
+import { CalendarPage } from "../../components/calendar";
+import { Shell } from "../../components/shell";
+import { SetupMissing } from "../../components/setup-missing";
+import { setupAvailable } from "../../lib/setup";
+export default function Page() { return setupAvailable() ? <Shell><Suspense><CalendarPage /></Suspense></Shell> : <SetupMissing />; }

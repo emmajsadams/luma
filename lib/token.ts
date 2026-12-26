@@ -16,3 +16,9 @@ export async function sha256(text: string) {
 export function pairingLink(url: string, token: string) {
   return `luma://connect?${new URLSearchParams({ url, token })}`;
 }
+/** Signs a browser in. The token sits after #, which browsers never send to a server. Read by components/sign-in.tsx. */
+export const signInLink = (origin: string, token: string) => `${origin}/sign-in#${token}`;
+type Handlers = Record<string, { Proxy?: string }>;
+/** Whether a Tailscale port is free or already Luma's, so sharing never replaces another app. */
+export const isOurs = (handlers: Handlers | undefined, targets: string[]) =>
+  Object.values(handlers ?? {}).every((h) => !!h.Proxy && targets.includes(new URL(h.Proxy).origin));

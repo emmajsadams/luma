@@ -1,0 +1,185 @@
+import AxeBuilder from "@axe-core/playwright";
+import { randomBytes, randomUUID } from "node:crypto";
+import { addDays } from "../../lib/calendar";
+import { admin, localSite } from "../../lib/local/runtime";
+import { sha256 } from "../../lib/token";
+import { expect, test as base } from "./fixtures";
+
+// These tests write to the backend they find, so they must never find the one in daily use.
+if (localSite() !== "http://127.0.0.1:3311") throw new Error("Browser tests need a throwaway backend. In a separate checkout, run: LUMA_PORT=3310 pnpm luma:setup");
+
+/** Each test gets its own throwaway owner in the real local backend, and an API client acting as another device. */
+const test = base.extend<{ device: { token: string; call: <T>(fn: string, args?: object) => Promise<T> } }>({
+  baseURL: "http://127.0.0.1:3101",
+  device: async ({}, provide) => {
+    const token = `luma_${randomBytes(32).toString("base64url")}`;
+    await admin("run", "tokens:create", JSON.stringify({ hash: await sha256(token), subject: `eval-${randomUUID()}`, name: "e2e", timeZone: "America/Los_Angeles" }));
+    await provide({ token, call: async (fn, args = {}) => {
+      const answer = await fetch("http://127.0.0.1:3311/app", { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ fn, args }) });
+      const body = await answer.json();
+      if (!answer.ok) throw new Error(body.error);
+      return body.value;
+    } });
+  },
+  page: async ({ page, device }, provide) => {
+    await page.goto(`/sign-in#${device.token}`);
+    await expect(page).not.toHaveURL(/luma_/); // the token leaves the address bar
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.locator(".today-head")).toBeVisible();
+    await provide(page);
+  },
+});
+test.use({ timezoneId: "America/Los_Angeles", locale: "en-US" });
+const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+type Tasks = { tasks: { id: string; title: string; dueDate: string | null; remindAt: string | null; project: string | null; priority: number; version: number; description: string }[] };
+
+async function fits(page: import("@playwright/test").Page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect((await new AxeBuilder({ page }).disableRules(["scrollable-region-focusable"]).analyze()).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
+}
+
+test("tasks: quick add, edit, complete, undo", async ({ page, device }) => {
+  await page.goto("/tasks");
+  await page.getByLabel("Add a task").fill("Pay rent tomorrow 9am #Home !1");
+  await expect(page.locator(".quick-read")).toContainText("Tomorrow");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Complete Pay rent" })).toBeVisible();
+  const tomorrow = addDays(today(), 1);
+  expect((await device.call<Tasks>("snapshot")).tasks).toMatchObject([{ title: "Pay rent", dueDate: tomorrow, remindAt: `${tomorrow}T09:00`, project: "Home", priority: 1 }]);
+
+  await page.locator(".task-main").click();
+  await page.getByLabel("Details").fill("Use the shared account");
+  await page.getByRole("button", { name: "Today", exact: true }).last().click();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect((await device.call<Tasks>("snapshot")).tasks).toMatchObject([{ dueDate: today(), remindAt: `${today()}T09:00`, description: "Use the shared account" }]);
+
+  await page.getByRole("button", { name: "Complete Pay rent" }).click();
+  await expect(page.getByRole("button", { name: "Complete Pay rent" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("button", { name: "Complete Pay rent" })).toBeVisible();
+});
+
+test("a change made by another device appears, and an open form does not undo it", async ({ page, device }) => {
+  await device.call("createTasks", { tasks: [{ title: "Book venue", dueDate: today(), priority: 3 }] });
+  await expect(page.getByText("Book venue")).toBeVisible({ timeout: 8000 });
+  await page.getByText("Book venue").click();
+  const [task] = (await device.call<Tasks>("snapshot")).tasks;
+  await device.call("updateTasks", { updates: [{ id: task.id, dueDate: addDays(today(), 3), description: "Call first" }] });
+  await page.waitForTimeout(4000); // let the page hear about it
+  await page.getByLabel("Priority").selectOption("1");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect((await device.call<Tasks>("snapshot")).tasks).toMatchObject([{ priority: 1, dueDate: addDays(today(), 3), description: "Call first" }]);
+});
+
+test.describe("notes", () => {
+test.use({ expectedError: /status of 409/ });
+test("notes save themselves, and a clash asks instead of overwriting", async ({ page, device }) => {
+  await page.goto("/notes");
+  await page.getByRole("button", { name: "New note" }).click();
+  await page.getByLabel("Note title").fill("Trip ideas");
+  await page.getByLabel("Note text").fill("# Coast\n\n- [x] Lighthouse\n\n<img src=x onerror=alert(1)>\n\n![map](https://example.test/a.png)");
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+  const id = new URL(page.url()).searchParams.get("id")!;
+  type Note = { title: string; body: string; version: number };
+  expect(await device.call<Note>("note", { id })).toMatchObject({ title: "Trip ideas", body: expect.stringContaining("Lighthouse") });
+  await page.getByRole("button", { name: "Read" }).click();
+  await expect(page.getByRole("heading", { name: "Coast" })).toBeVisible();
+  await expect(page.locator(".prose img")).toHaveCount(0);
+  await fits(page);
+
+  await page.getByRole("button", { name: "Edit" }).click();
+  let theirs = false;
+  await page.route("**/api/luma", async (route) => {
+    if (theirs || !route.request().postData()?.includes("updateNote")) return route.continue();
+    theirs = true;
+    await device.call("updateNote", { id, body: "Theirs" }); // lands just before ours
+    await route.continue();
+  });
+  await page.getByLabel("Note text").fill("Mine");
+  await expect(page.getByText("also changed somewhere else")).toBeVisible();
+  expect((await device.call<Note>("note", { id })).body).toBe("Theirs");
+  await page.getByRole("button", { name: "Replace it with mine" }).click();
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+  expect((await device.call<Note>("note", { id })).body).toBe("Mine");
+});
+});
+
+test.describe("offline", () => {
+  test.use({ expectedError: /status of 502/ });
+  test("a note that cannot be saved is kept, and saves when the connection returns", async ({ page, device }) => {
+  const { id } = await device.call<{ id: string }>("createNote", { title: "Draft", body: "One" });
+  await page.goto(`/notes?id=${id}`);
+  await page.getByRole("button", { name: "Edit" }).click();
+  await page.route("**/api/luma", (route) => route.fulfill({ status: 502, contentType: "application/json", body: '{"error":"Down"}' }));
+  await page.getByLabel("Note text").fill("One and two");
+  await expect(page.locator(".save-state")).toHaveText("Not saved yet");
+  await page.getByRole("link", { name: "Calendar" }).click();
+  await page.unroute("**/api/luma");
+  await page.getByRole("link", { name: "Notes" }).click();
+  await page.getByRole("button", { name: /Draft/ }).click();
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+  expect((await device.call<{ body: string }>("note", { id })).body).toBe("One and two");
+  });
+});
+
+test("calendar: add an event, see it in the private feed, turn the feed off", async ({ page, request }) => {
+  await page.goto("/calendar");
+  await page.getByRole("button", { name: "New event" }).click();
+  await page.getByLabel("Event", { exact: true }).fill("Dentist");
+  await page.getByLabel("Starts").fill(`${today()}T15:00`);
+  await expect(page.getByLabel("Ends")).toHaveValue(`${today()}T16:00`);
+  await page.getByLabel("Repeats").selectOption("1 week");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.locator(".agenda").getByText("Dentist")).toBeVisible();
+  await fits(page);
+  await page.getByRole("button", { name: "Week", exact: true }).click();
+  await expect(page.locator(".block", { hasText: "Dentist" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Apple Calendar" }).click();
+  await page.getByRole("button", { name: "Make a link" }).click();
+  const link = await page.getByLabel("Calendar link").inputValue();
+  const feed = await request.get(link);
+  expect(feed.headers()["content-type"]).toContain("text/calendar");
+  expect(await feed.text()).toContain("SUMMARY:Dentist");
+  page.on("dialog", (d) => void d.accept());
+  await page.getByRole("button", { name: "Turn off" }).click();
+  await expect(page.getByRole("button", { name: "Turn off" })).toHaveCount(0);
+  expect((await request.get(link)).status()).toBe(404);
+});
+
+test("signing out and foreign requests are refused", async ({ page, device, playwright }) => {
+  const outside = await playwright.request.newContext({ baseURL: "http://127.0.0.1:3101", extraHTTPHeaders: { cookie: `luma_session=${device.token}` } });
+  expect((await outside.post("/api/luma", { data: { fn: "snapshot" }, headers: { origin: "https://evil.test" } })).status()).toBe(403);
+  expect((await outside.post("/api/luma", { data: { fn: "snapshot" }, headers: { origin: "http://127.0.0.1:3101" } })).status()).toBe(200);
+  expect(await page.evaluate(() => document.cookie)).toBe("");
+  await page.goto("/settings");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/sign-in/);
+  await page.goto("/tasks");
+  await expect(page).toHaveURL(/sign-in/);
+});
+
+test("looks right with a full day", async ({ page, device }) => {
+  const day = today(), on = (n: number) => addDays(day, n);
+  await device.call("createTasks", { tasks: [
+    { title: "Send the invoice", dueDate: day, priority: 1, project: "Studio" }, { title: "Water the ferns", dueDate: day, remindAt: `${day}T18:00`, recurrence: { every: 1, unit: "week" }, project: "Home" },
+    { title: "Return library books", dueDate: on(-3), priority: 2, project: "Errands" }, { title: "Pick paint samples", dueDate: on(2), priority: 3, project: "Home" }, { title: "Learn three constellations" },
+  ] });
+  await device.call("createEvents", { timeZone: "America/Los_Angeles", events: [
+    { title: "Standup", start: `${on(-7)}T09:30`, end: `${on(-7)}T09:45`, recurrence: { every: 1, unit: "weekday" } }, { title: "Lunch with Rei", start: `${day}T12:30`, end: `${day}T13:30`, location: "Noodle bar" },
+    { title: "Design review", start: `${day}T13:00`, end: `${day}T14:30` }, { title: "Coast trip", start: on(3), end: on(5) }, { title: "Planetarium", start: `${on(1)}T19:00`, end: `${on(1)}T21:00` },
+  ] });
+  await device.call("createNote", { title: "Trip ideas", folder: "Travel", body: "# Coast weekend\n\nTake the **early** train.\n\n- Lighthouse walk\n- Tide pools\n- [x] Ask about bikes\n- [ ] Book a room\n\n> Bring a warm coat." });
+  const { id } = await device.call<{ id: string }>("createNote", { title: "Paint colors", folder: "Home", body: "Sage for the kitchen, chalk white for the hall." });
+  const shot = async (name: string) => { await fits(page); await page.screenshot({ path: `test-results/look/${test.info().project.name}-${name}.png` }); };
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.goto("/"); await expect(page.locator(".agenda").getByText("Design review")).toBeVisible(); await shot(`${theme}-today`);
+    await page.goto("/tasks"); await expect(page.getByText("Learn three constellations")).toBeVisible(); await shot(`${theme}-tasks`);
+    await page.goto("/calendar"); await expect(page.locator(".agenda").getByText("Design review")).toBeVisible(); await shot(`${theme}-month`);
+    await page.getByRole("button", { name: "Week", exact: true }).click(); await shot(`${theme}-week`);
+    await page.goto(`/notes?id=${id}`); await expect(page.locator(".prose")).toBeVisible(); await shot(`${theme}-notes`);
+  }
+});

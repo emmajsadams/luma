@@ -2,20 +2,21 @@
 
 A cozy sci-fi home for tasks, notes, and calendar. Built with Next.js App Router, TypeScript, and pnpm.
 
-## Run locally
+## Run it
 
-Use Node.js 22.13+ (22 LTS recommended) and pnpm 9.15.0.
+Use macOS, Node.js 22.13+ and pnpm 9.15.0.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm dev
+pnpm luma:setup     # creates the local database
+pnpm luma:install   # builds the web app; runs both from login, with nightly backups
+pnpm luma:share     # optional: reach it from your other devices over Tailscale
+pnpm luma:token web laptop   # prints a link that signs a browser in
 ```
 
-Open http://localhost:3000. No environment variables or services are required.
-
-## Use it from Claude Code, Codex and others
-
-`pnpm luma:setup` creates a local database that AI clients share over MCP: see [docs/mcp.md](docs/mcp.md). `pnpm evals` tests it across harnesses: see [docs/evals.md](docs/evals.md). The iPhone app is in `ios/`: see [docs/ios.md](docs/ios.md).
+- Web app and Apple Calendar feed: [docs/web.md](docs/web.md)
+- Claude Code, Codex and other AI clients over MCP: [docs/mcp.md](docs/mcp.md), tested by [`pnpm evals`](docs/evals.md)
+- iPhone app: [docs/ios.md](docs/ios.md)
 
 ## Quality checks
 
@@ -24,18 +25,12 @@ pnpm lint
 pnpm typecheck
 pnpm test
 pnpm exec playwright install chromium
+LUMA_PORT=3310 pnpm luma:setup   # a throwaway database for browser tests; use a checkout you don't run Luma from
 pnpm build
 pnpm test:e2e
 ```
 
-Playwright launches the **production server** on 127.0.0.1:3100. Keep that port free. Projects cover desktop Chromium and mobile Chromium using the iPhone 13 viewport/touch profile (not Safari). The suite checks navigation, task completion and reset on reload, keyboard skip navigation, axe accessibility basics, overflow, manifest fields, and actual PNG icon dimensions. Reports and screenshots are written to ignored `playwright-report/` and `test-results/` directories.
-
-## Demo boundaries
-
-- Sample tasks use component-local memory, not persistent storage. Changes reset on refresh or remount; the overview and Tasks page are independent demos.
-- Notes and calendar are explicitly labeled read-only samples. No real events are fetched.
-- No account, cloud sync, analytics, external fonts, secrets, or Convex integration is included.
-- Future backend code belongs in `convex/`; the planned MCP endpoint is `/api/mcp`. Neither is implemented by this shell.
+Playwright starts two production servers: port 3100 without a backend, and port 3101 against the throwaway one. Projects cover desktop Chromium and mobile Chromium with the iPhone 13 viewport and touch profile (not Safari). Each test signs in as its own new owner. Reports and screenshots go to the ignored `playwright-report/` and `test-results/` directories.
 
 ## Install metadata
 

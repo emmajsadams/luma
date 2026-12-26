@@ -90,6 +90,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm build
+      - name: Start a throwaway local backend for the signed-in tests
+        run: LUMA_PORT=3310 pnpm luma:setup
       - run: pnpm test:e2e
       - uses: actions/upload-artifact@v4
         if: always()

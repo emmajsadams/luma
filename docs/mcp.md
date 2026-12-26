@@ -1,6 +1,6 @@
 # Luma MCP server (local)
 
-One store of tasks, notes and handoffs that every AI client on this machine shares. It replaces the parts of Todoist and Notion listed under Scope. Remote `/api/mcp` (issue #4) is not built yet; it will reuse `mcp/server.ts` once Clerk works.
+One store of tasks, notes, events and handoffs that every AI client on this machine shares. It replaces the parts of Todoist and Notion listed under Scope.
 
 ## Set up
 
@@ -22,7 +22,7 @@ Say "hand this off" in one client, then "continue where I left off" in another. 
 
 Works: tasks with projects, labels, priorities, due dates, recurrence, subtasks, note links and reminders; Markdown notes with folders and tags; search; trash and restore; handoffs; a change history by client.
 
-Not yet: calendar, attachments, sharing, databases, and a web UI for notes. The web app cannot open this local database because it signs in through Clerk.
+Not yet: attachments, sharing with other people, and databases. Events are Luma's own; it does not read your existing calendars. People use the same data in the [web app](web.md).
 
 ## Where data lives
 
@@ -39,7 +39,7 @@ Backups go to `~/Library/Application Support/Luma/backups`, and the newest 30 ar
 
 ## Reaching it from other machines
 
-    pnpm luma:share                  # tailnet only, HTTPS port 8447; /mcp is the only path exposed
+    pnpm luma:share                  # tailnet only, HTTPS port 8447: the web app at / and MCP at /mcp
     pnpm luma:token create laptop    # prints the commands to run on that device
     pnpm luma:token list
     pnpm luma:token revoke laptop

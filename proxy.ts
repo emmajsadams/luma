@@ -1,16 +1,13 @@
-import { clerkMiddleware } from "@clerk/nextjs/server";
-import { NextResponse, type NextRequest, type NextFetchEvent } from "next/server";
-import { setupAvailable } from "./lib/setup";
-const protectedRoutes = clerkMiddleware(async (auth, req) => {
-  if (!/^\/sign-(in|up)(\/|$)/.test(req.nextUrl.pathname)) await auth.protect();
-}, { signInUrl: "/sign-in", signUpUrl: "/sign-up" });
-export default function proxy(req: NextRequest, event: NextFetchEvent) {
-  if (!setupAvailable()) {
-    if (/^\/(api|trpc)(\/|$)/.test(req.nextUrl.pathname))
-      return NextResponse.json({ error: "Authentication setup unavailable" }, { status: 503 });
-    // Layout renders only the setup screen, never protected children.
-    return NextResponse.next();
-  }
-  return protectedRoutes(req, event);
+import { NextResponse, type NextRequest } from "next/server";
+import { SESSION, setupAvailable } from "./lib/setup";
+
+/** Convenience only: every API call checks the token itself. */
+export default function proxy(req: NextRequest) {
+  const { pathname } = req.nextUrl;
+  if (!setupAvailable()) return pathname.startsWith("/api") ? NextResponse.json({ error: "Setup unavailable" }, { status: 503 }) : NextResponse.next();
+  if (pathname.startsWith("/api") || pathname.startsWith("/feed/") || pathname === "/sign-in" || req.cookies.has(SESSION)) return NextResponse.next();
+  const url = req.nextUrl.clone();
+  url.pathname = "/sign-in"; url.search = "";
+  return NextResponse.redirect(url);
 }
-export const config = { matcher: ["/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|webmanifest)).*)", "/(api|trpc)(.*)"] };
+export const config = { matcher: ["/((?!_next|icons/|[^?]*\\.(?:png|ico|svg|webmanifest|css|js)$).*)", "/api/:path*"] };
