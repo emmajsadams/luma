@@ -53,6 +53,27 @@ final class LumaUITests: XCTestCase {
         shot("7-settings")
     }
 
+    @MainActor func testAFailedSaveSaysSoAndKeepsTheText() {
+        start("-demo", "-offline")
+        XCTAssertTrue(app.buttons["Add task"].waitForExistence(timeout: 20))
+        app.buttons["Add task"].tap()
+        let title = app.descendants(matching: .any)["title"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        title.tap(); title.typeText("Buy stamps")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.alerts["That didn't work"].waitForExistence(timeout: 5))
+        shot("9-failed-save")
+        app.alerts.buttons["OK"].tap()
+        XCTAssertEqual(title.value as? String, "Buy stamps")
+        app.buttons["Cancel"].tap()
+        app.buttons["Discard"].firstMatch.tap()
+
+        app.buttons["Complete Send the invoice"].tap()
+        XCTAssertTrue(app.alerts["That didn't work"].waitForExistence(timeout: 5))
+        app.alerts.buttons["OK"].tap()
+        XCTAssertTrue(app.staticTexts["Send the invoice"].exists)
+    }
+
     @MainActor func testUnpairedPhoneExplainsHowToConnect() {
         start()
         XCTAssertTrue(app.staticTexts["Connect to your Luma"].waitForExistence(timeout: 20))

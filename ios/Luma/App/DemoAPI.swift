@@ -1,6 +1,6 @@
 import Foundation
 
-/// Made-up data kept in memory, for UI tests and screenshots. Used only when launched with `-demo`.
+/// Made-up data kept in memory, for UI tests and screenshots. Used only when launched with `-demo`. Adding `-offline` makes every change fail.
 actor DemoAPI: LumaAPI {
     private var tasks: [LumaTask]
     private var notes: [Note]
@@ -24,6 +24,7 @@ actor DemoAPI: LumaAPI {
     }
 
     func call(_ tool: String, _ arguments: [String: JSONValue]) async throws -> Data {
+        if CommandLine.arguments.contains("-offline"), !tool.hasPrefix("find"), !tool.hasPrefix("get") { throw LumaError.unreachable }
         let encoder = JSONEncoder()
         switch tool {
         case "find_tasks": return try encoder.encode(TaskPage(tasks: tasks.filter { !$0.isDone }, truncated: false))
