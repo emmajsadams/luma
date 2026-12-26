@@ -82,7 +82,11 @@ final class LumaUITests: XCTestCase {
         let title = app.descendants(matching: .any)["title"].firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         title.tap(); title.typeText("Buy stamps")
-        app.open(URL(string: "luma://connect?url=https://luma.test/mcp&token=luma_" + String(repeating: "a", count: 43))!)
+        // Through the system, as a scanned code would be: app.open would restart Luma and close the editor.
+        XCUIDevice.shared.system.open(URL(string: "luma://connect?url=https://luma.test/mcp&token=luma_" + String(repeating: "a", count: 43))!)
+        let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"].firstMatch
+        if ask.waitForExistence(timeout: 5) { ask.tap() } // iOS may check first
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
         let question = app.alerts["Connect to this Luma?"]
         XCTAssertFalse(question.waitForExistence(timeout: 4))
         XCTAssertEqual(title.value as? String, "Buy stamps")
