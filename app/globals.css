@@ -154,18 +154,18 @@ main:focus { outline: none; }
 .rest { padding-left: 6px; font-size: 12.5px; color: var(--soft); }
 .dots { display: none; }
 .week { max-height: calc(100dvh - 170px); overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
-.week-head, .week-body { display: grid; grid-template-columns: 58px repeat(7, minmax(92px, 1fr)); min-width: 702px; }
+.week-head, .week-body { display: grid; grid-template-columns: 58px repeat(7, minmax(84px, 1fr)); min-width: 646px; }
 .week-head { position: sticky; top: 0; z-index: 3; padding: 6px 0; border-bottom: 1px solid var(--line); background: var(--panel); }
 .week-head > div { padding: 0 3px; min-width: 0; }
 .week-head .date { display: flex; gap: 5px; padding: 0 4px; font-family: var(--font-text); }
 .week-body { position: relative; }
-.hours { position: relative; }
+.week-head > span:first-child, .week-body .hours { position: sticky; left: 0; z-index: 2; background: var(--panel); }
 .hours span { position: absolute; right: 9px; transform: translateY(-50%); font: 12px var(--font-code); color: var(--soft); }
 .day-column { position: relative; border-left: 1px solid var(--line); background: repeating-linear-gradient(to bottom, transparent 0 51px, var(--line) 51px 52px); cursor: copy; }
 .block { position: absolute; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 0; min-height: 0; padding: 2px 7px; border: 0; border-radius: 7px; background: var(--wash); font-size: 13px; line-height: 1.35; text-align: left; white-space: normal; overflow: hidden; box-shadow: 0 0 0 1px var(--panel); }
 .block:hover { background: color-mix(in oklab, var(--wash), var(--accent) 22%); z-index: 2; }
 .block strong { font-weight: 500; max-width: 100%; overflow-wrap: anywhere; }
-.block.tight { padding: 2px 4px; font-size: 12px; } .block.tight time { display: none; }
+.block.tight { padding: 2px; font-size: 11px; } .block.tight time { display: none; }
 .block time { font-size: 12px; color: var(--soft); }
 .now { position: absolute; left: 0; right: 0; height: 2px; background: var(--late); pointer-events: none; }
 
