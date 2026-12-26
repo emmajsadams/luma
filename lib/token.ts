@@ -12,3 +12,7 @@ export function dateIn(timeZone: string, now = new Date()) {
 export async function sha256(text: string) {
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
+/** Opens the iOS app with a connection filled in. Read by Connection(link:) in ios/Luma/Core/LumaAPI.swift. */
+export function pairingLink(url: string, token: string) {
+  return `luma://connect?${new URLSearchParams({ url, token })}`;
+}

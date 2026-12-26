@@ -3,8 +3,9 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import qr from "qrcode-terminal";
 import { admin, agentFile, agentLabel, ensureBackend, root, setup, startBackend } from "../lib/local/runtime";
-import { sha256 } from "../lib/token";
+import { pairingLink, sha256 } from "../lib/token";
 
 const PORT = 8447;
 const backups = join(homedir(), "Library/Application Support/Luma/backups");
@@ -72,12 +73,13 @@ else if (command === "install") {
 } else if (command === "token") {
   const [action, name] = args;
   await ensureBackend();
-  if (action === "create" && /^[\w.-]{1,60}$/.test(name ?? "")) {
+  if ((action === "create" || action === "pair") && /^[\w.-]{1,60}$/.test(name ?? "")) {
     const secret = `luma_${randomBytes(32).toString("base64url")}`;
     await admin("run", "tokens:create", JSON.stringify({ hash: await sha256(secret), subject: "me", name, timeZone: args[2] ?? Intl.DateTimeFormat().resolvedOptions().timeZone }));
     const url = tailnetUrl();
-    console.log(`Token for ${name}. It is shown only once:\n\n  ${secret}\n\nOn that device, for Claude Code:\n  claude mcp add --scope user --transport http luma ${url} --header "Authorization: Bearer ${secret}"\n\nFor Codex, set LUMA_TOKEN to the token in your shell profile, then:\n  codex mcp add luma --url ${url} --bearer-token-env-var LUMA_TOKEN`);
+    if (action === "pair") qr.generate(pairingLink(url, secret), { small: true }, (code) => console.log(`Scan this with the iPhone's Camera, with Tailscale on. It gives full access to Luma, so don't share or screenshot it.\n\n${code}\nIf it was seen by anyone else: pnpm luma:token revoke ${name}`));
+    else console.log(`Token for ${name}. It is shown only once:\n\n  ${secret}\n\nOn that device, for Claude Code:\n  claude mcp add --scope user --transport http luma ${url} --header "Authorization: Bearer ${secret}"\n\nFor Codex, set LUMA_TOKEN to the token in your shell profile, then:\n  codex mcp add luma --url ${url} --bearer-token-env-var LUMA_TOKEN`);
   } else if (action === "list") console.log(await admin("run", "tokens:list"));
   else if (action === "revoke" && name) console.log(`Revoked ${await admin("run", "tokens:revoke", JSON.stringify({ name }))} token(s) named ${name}`);
-  else { console.error("Usage: pnpm luma:token create <device-name> [time-zone] | list | revoke <device-name>"); process.exitCode = 1; }
+  else { console.error("Usage: pnpm luma:token create|pair <device-name> [time-zone] | list | revoke <device-name>"); process.exitCode = 1; }
 } else { console.error("Usage: local.ts setup|up|serve|install|share|backup|token"); process.exitCode = 1; }

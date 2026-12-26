@@ -15,7 +15,7 @@ Open http://localhost:3000. No environment variables or services are required.
 
 ## Use it from Claude Code, Codex and others
 
-`pnpm luma:setup` creates a local database that AI clients share over MCP: see [docs/mcp.md](docs/mcp.md). `pnpm evals` tests it across harnesses: see [docs/evals.md](docs/evals.md).
+`pnpm luma:setup` creates a local database that AI clients share over MCP: see [docs/mcp.md](docs/mcp.md). `pnpm evals` tests it across harnesses: see [docs/evals.md](docs/evals.md). The iPhone app is in `ios/`: see [docs/ios.md](docs/ios.md).
 
 ## Quality checks
 
