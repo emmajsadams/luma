@@ -1,7 +1,7 @@
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { v, type Infer } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
-import { checkVersion, date, fail, getOwned, list as strings, log, nextDue, ownedIds, requireOwner, text } from "./model";
+import { checkVersion, date, fail, getOwned, list as strings, log, nextDue, ownedIds, reminder, requireOwner, shiftReminder, text } from "./model";
 import { recurrence, status } from "./schema";
 
 const nullable = <T extends Parameters<typeof v.optional>[0]>(value: T) => v.optional(v.union(value, v.null()));
@@ -9,6 +9,7 @@ const fields = {
   description: v.optional(v.string()),
   priority: v.optional(v.number()),
   dueDate: nullable(v.string()),
+  remindAt: nullable(v.string()),
   recurrence: nullable(recurrence),
   project: nullable(v.string()),
   labels: v.optional(v.array(v.string())),
@@ -21,7 +22,7 @@ type Fields = Partial<Omit<Infer<typeof updateInput>, "id" | "status" | "expecte
 
 export const view = (t: Doc<"tasks">) => ({
   id: t._id, title: t.title, description: t.description, status: t.status, priority: t.priority,
-  dueDate: t.dueDate ?? null, recurrence: t.recurrence ?? null, project: t.project ?? null, labels: t.labels,
+  dueDate: t.dueDate ?? null, remindAt: t.remindAt ?? null, recurrence: t.recurrence ?? null, project: t.project ?? null, labels: t.labels,
   parentId: t.parentId ?? null, noteIds: t.noteIds, version: t.version, trashed: t.trashedAt !== undefined,
 });
 
@@ -35,6 +36,7 @@ async function clean(ctx: QueryCtx, owner: string, input: Fields, self?: Doc<"ta
     out.priority = input.priority;
   }
   if (input.dueDate !== undefined) out.dueDate = input.dueDate === null ? undefined : date(input.dueDate);
+  if (input.remindAt !== undefined) out.remindAt = input.remindAt === null ? undefined : reminder(input.remindAt);
   if (input.recurrence !== undefined) {
     const every = input.recurrence?.every;
     if (every !== undefined && (!Number.isInteger(every) || every < 1 || every > 365)) fail("recurrence.every must be a whole number from 1 to 365");
@@ -77,8 +79,10 @@ async function patch(ctx: MutationCtx, task: Doc<"tasks">, change: Partial<Doc<"
 }
 /** Completing a recurring task moves it to its next date instead of closing it. */
 function completion(task: Doc<"tasks">, today?: string): Partial<Doc<"tasks">> {
-  if (task.recurrence && task.dueDate)
-    return { status: "todo", dueDate: nextDue(task.dueDate, task.recurrence, date(today ?? new Date().toISOString().slice(0, 10))), completedAt: Date.now() };
+  if (task.recurrence && task.dueDate) {
+    const dueDate = nextDue(task.dueDate, task.recurrence, date(today ?? new Date().toISOString().slice(0, 10)));
+    return { status: "todo", dueDate, ...(task.remindAt ? { remindAt: shiftReminder(task.remindAt, task.dueDate, dueDate) } : {}), completedAt: Date.now() };
+  }
   return { status: "done", completedAt: Date.now() };
 }
 
@@ -87,11 +91,12 @@ export const find = query({
     text: v.optional(v.string()), status: v.optional(v.union(status, v.literal("open"), v.literal("any"))),
     project: v.optional(v.string()), label: v.optional(v.string()), parentId: v.optional(v.string()),
     dueFrom: v.optional(v.string()), dueTo: v.optional(v.string()), noDueDate: v.optional(v.boolean()),
-    trashed: v.optional(v.boolean()), limit: v.optional(v.number()),
+    trashed: v.optional(v.boolean()), limit: v.optional(v.number()), offset: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const owner = await requireOwner(ctx);
     const limit = Math.min(Math.max(1, Math.floor(args.limit ?? 50)), 200);
+    const offset = Math.max(0, Math.floor(args.offset ?? 0));
     if (args.dueFrom) date(args.dueFrom);
     if (args.dueTo) date(args.dueTo);
     const search = args.text?.trim();
@@ -109,7 +114,7 @@ export const find = query({
       (!args.dueTo || (t.dueDate !== undefined && t.dueDate <= args.dueTo)) &&
       (!args.noDueDate || t.dueDate === undefined));
     if (!search) matches.sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || a.priority - b.priority);
-    const page = { tasks: matches.slice(0, limit).map(view), total: matches.length, truncated: matches.length > limit };
+    const page = { tasks: matches.slice(offset, offset + limit).map(view), total: matches.length, truncated: matches.length > offset + limit };
     if (matches.length || !(args.project || args.label)) return page;
     // "Writing tasks" may mean a project or a label. An empty result for the wrong one looks like "you have none", so say what exists.
     const all = await ctx.db.query("tasks").withIndex("by_owner", (q) => q.eq("owner", owner).eq("trashedAt", undefined)).take(5000);
@@ -137,6 +142,8 @@ export const update = mutation({
       const task = await getOwned(ctx, owner, "tasks", id);
       checkVersion(task, expectedVersion);
       const change = await clean(ctx, owner, input, task);
+      // A reminder follows its due date, unless this call sets one.
+      if (input.remindAt === undefined && task.remindAt && task.dueDate && change.dueDate) change.remindAt = shiftReminder(task.remindAt, task.dueDate, change.dueDate);
       if (next === "done" && task.status !== "done") Object.assign(change, completion({ ...task, ...change }, args.today));
       else if (next && next !== task.status) Object.assign(change, { status: next, completedAt: undefined });
       if (!Object.keys(change).length) fail(`Nothing to change on task "${id}"`);

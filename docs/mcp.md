@@ -20,9 +20,9 @@ Say "hand this off" in one client, then "continue where I left off" in another. 
 
 ## Scope
 
-Works: tasks with projects, labels, priorities, due dates, recurrence, subtasks and note links; Markdown notes with folders and tags; search; trash and restore; handoffs; a change history by client.
+Works: tasks with projects, labels, priorities, due dates, recurrence, subtasks, note links and reminders; Markdown notes with folders and tags; search; trash and restore; handoffs; a change history by client.
 
-Not yet: calendar, reminders, attachments, sharing, databases, and a web UI for notes. The web app cannot open this local database because it signs in through Clerk.
+Not yet: calendar, attachments, sharing, databases, and a web UI for notes. The web app cannot open this local database because it signs in through Clerk.
 
 ## Where data lives
 
@@ -44,7 +44,9 @@ Backups go to `~/Library/Application Support/Luma/backups`, and the newest 30 ar
     pnpm luma:token list
     pnpm luma:token revoke laptop
 
-Each device gets its own token, only its hash is stored, and the name shows up in the change history. Every token has full access to your data. The Claude and ChatGPT phone apps cannot connect: their connectors run on servers outside your tailnet.
+Each device gets its own token, only its hash is stored, and the name shows up in the change history. Every token has full access to your data. A reminder (`remindAt`) is stored by Luma and shown by the [iPhone app](ios.md); without that app paired, nothing goes off.
+
+The Claude and ChatGPT phone apps cannot connect: their connectors run on servers outside your tailnet.
 
 To stop sharing: `tailscale serve --https=8447 off`.
 

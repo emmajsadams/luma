@@ -3,8 +3,10 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { convexTest } from "convex-test";
 import { beforeEach, expect, test } from "vitest";
 import schema from "../../convex/schema";
+import { api } from "../../convex/_generated/api";
 import { nextDue } from "../../convex/model";
 import { createServer, type Backend } from "../../mcp/server";
+import { pairingLink } from "../../lib/token";
 
 const modules = import.meta.glob("../../convex/**/*.ts");
 let db: ReturnType<typeof convexTest>;
@@ -125,4 +127,45 @@ test("the overview gives the true overdue total, most urgent first", async () =>
   expect(overdue.total).toBe(31);
   expect(overdue.tasks).toHaveLength(25);
   expect(overdue.tasks[0].title).toBe("Urgent");
+});
+test("reminders: set, validate, clear", async () => {
+  const c = await connect();
+  const [t] = await c.ok("create_tasks", { tasks: [{ title: "Refill", remindAt: "2026-03-11T09:00" }] });
+  expect(t).toMatchObject({ remindAt: "2026-03-11T09:00", dueDate: null });
+  for (const bad of ["2026-03-11", "2026-02-30T09:00", "2026-03-11T24:00", "2026-03-11T09:00Z"])
+    expect(await c.fails("update_tasks", { updates: [{ id: t.id, remindAt: bad }] })).toContain("Invalid reminder");
+  expect(await c.ok("update_tasks", { updates: [{ id: t.id, remindAt: null }] })).toMatchObject([{ remindAt: null }]);
+});
+test("a reminder moves with its due date unless a new one is given", async () => {
+  const c = await connect();
+  const [t, plain] = await c.ok("create_tasks", { tasks: [{ title: "Meds", dueDate: "2026-03-10", remindAt: "2026-03-09T21:30", recurrence: { every: 1, unit: "week" } }, { title: "x", dueDate: "2026-03-10" }] });
+  const update = async (change: object) => (await c.ok("update_tasks", { updates: [{ id: t.id, ...change }] }))[0];
+  expect(await update({ dueDate: "2026-03-12" })).toMatchObject({ remindAt: "2026-03-11T21:30" });
+  expect(await update({ dueDate: "2026-03-10", remindAt: "2026-03-10T08:00" })).toMatchObject({ remindAt: "2026-03-10T08:00" });
+  expect(await update({ status: "done" })).toMatchObject({ status: "todo", dueDate: "2026-03-17", remindAt: "2026-03-17T08:00" });
+  expect(await c.fails("update_tasks", { updates: [{ id: t.id }] })).toContain("Nothing to change");
+  expect(await update({ dueDate: null, recurrence: null })).toMatchObject({ dueDate: null, remindAt: "2026-03-17T08:00" });
+  expect((await c.ok("update_tasks", { updates: [{ id: plain.id, dueDate: "2026-03-12" }] }))[0].remindAt).toBeNull();
+});
+test("find_tasks pages through every match", async () => {
+  const c = await connect();
+  await c.ok("create_tasks", { tasks: Array.from({ length: 5 }, (_, i) => ({ title: `T${i}` })) });
+  const pages = [await c.ok("find_tasks", { limit: 3 }), await c.ok("find_tasks", { limit: 3, offset: 3 })];
+  expect(pages.map((p) => [p.tasks.length, p.total, p.truncated])).toEqual([[3, 5, true], [2, 5, false]]);
+  expect(new Set(pages.flatMap((p) => p.tasks.map((t: { id: string }) => t.id))).size).toBe(5);
+});
+test("the iPhone pairing link survives URL characters", () => {
+  const link = new URL(pairingLink("https://mac.example.ts.net:8447/mcp", "luma_a-b_c"));
+  expect([link.protocol, link.host, link.searchParams.get("url"), link.searchParams.get("token")]).toEqual(["luma:", "connect", "https://mac.example.ts.net:8447/mcp", "luma_a-b_c"]);
+});
+test("completing in the web app moves the reminder too", async () => {
+  const c = await connect();
+  const [t] = await c.ok("create_tasks", { tasks: [{ title: "Meds", dueDate: "2099-03-10", remindAt: "2099-03-10T09:00", recurrence: { every: 1, unit: "day" } }] });
+  await db.withIdentity({ subject: "emma", issuer: "https://t.test" }).mutation(api.tasks.toggle, { id: t.id });
+  expect((await c.ok("find_tasks")).tasks).toMatchObject([{ dueDate: "2099-03-11", remindAt: "2099-03-11T09:00" }]);
+});
+test("moving and completing in one call shifts the reminder once per date", async () => {
+  const c = await connect();
+  const [t] = await c.ok("create_tasks", { tasks: [{ title: "Meds", dueDate: "2026-03-08", remindAt: "2026-03-08T09:00", recurrence: { every: 1, unit: "week" } }] });
+  expect(await c.ok("update_tasks", { updates: [{ id: t.id, dueDate: "2026-03-10", status: "done" }] })).toMatchObject([{ dueDate: "2026-03-17", remindAt: "2026-03-17T09:00" }]);
 });
