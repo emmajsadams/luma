@@ -117,6 +117,7 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    func clearFailure(task: String) { center.removeDeliveredNotifications(withIdentifiers: ["failed:\(task)"]) }
     private func markDone(task: String, keys: [String], title: String) async {
         do { try await Store.shared.completeFromReminder(taskId: task, keys: keys) }
         catch {

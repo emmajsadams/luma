@@ -23,8 +23,8 @@ final class Store {
     /// A task to show because its notification was tapped.
     var openedTask: String?
     /// How many forms with unsaved text are open.
-    var editors = 0
-    var isEditing: Bool { editors > 0 }
+    var editors: Set<UUID> = []
+    var isEditing: Bool { !editors.isEmpty }
 
     let isDemo: Bool
     private var api: LumaAPI?
@@ -162,6 +162,7 @@ final class Store {
     }
     func complete(_ task: LumaTask) async throws {
         let after = try await update(task.id, version: task.version, ["status": .string("done")])
+        Notifications.shared.clearFailure(task: task.id)
         offerUndo(Undo(task: task, version: after.version))
     }
     private func offerUndo(_ offer: Undo) {

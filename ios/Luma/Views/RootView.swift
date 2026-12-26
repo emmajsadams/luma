@@ -23,6 +23,7 @@ struct RootView: View {
         .onChange(of: store.openedTask, initial: true) { _, id in open(id) }
         .onChange(of: store.tasks) { open(store.openedTask) }
         .onChange(of: store.isEditing) { open(store.openedTask) }
+        .onChange(of: opened) { open(store.openedTask) }
         .sheet(item: $opened) { TaskEditor(task: $0) }
         .modifier(FailureAlert(text: Binding { store.isEditing ? nil : store.failure } set: { store.failure = $0 }))
         .alert("Connect to this Luma?", isPresented: Binding { store.pendingConnection != nil && !store.isEditing } set: { if !$0 { store.pendingConnection = nil } }, presenting: store.pendingConnection) { new in
@@ -34,6 +35,7 @@ struct RootView: View {
     }
 
     private func open(_ id: String?) {
+        if let id, opened?.id == id { store.openedTask = nil; return } // already on screen
         // Presenting anything over an open editor would close it and lose what was typed, so wait until it is done.
         guard !store.isEditing, opened == nil, let id, let task = store.tasks.first(where: { $0.id == id }) else { return }
         store.openedTask = nil
@@ -53,7 +55,8 @@ struct FailureAlert: ViewModifier {
 /// For a form with unsaved text: holds back everything the main screen would present until the form closes.
 struct Editing: ViewModifier {
     @Environment(Store.self) private var store
-    func body(content: Content) -> some View { content.onAppear { store.editors += 1 }.onDisappear { store.editors -= 1 } }
+    @State private var id = UUID()
+    func body(content: Content) -> some View { content.onAppear { store.editors.insert(id) }.onDisappear { store.editors.remove(id) } }
 }
 
 /// Says plainly when the list may be out of date.
