@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -77,4 +78,21 @@ test("notion plan loses nothing unusual without saying so", () => {
   expect(page("One").body).toContain("**Labels:** Two (Two");
   expect(page("www")).toMatchObject({ title: "w".repeat(500), body: `${"w".repeat(600)}\n\nText` });
   expect(plan.warnings[0]).toContain(`Alone ${h("3")}.csv`);
+});
+test("zips inside an export open under every name Notion gives them", () => {
+  for (const name of ["Export-1a2b3c4d-Part-1.zip", "ExportBlock-1a2b3c4d-5e6f-Part-1.zip", "1a2b3c4d-5e6f_ExportBlock-1a2b3c4d-5e6f.zip"]) {
+    const inner = mkdtempSync(join(tmpdir(), "notion-test-")), outer = mkdtempSync(join(tmpdir(), "notion-test-"));
+    mkdirSync(join(inner, "ExportBlock-1a2b3c4d-5e6f"));
+    writeFileSync(join(inner, "ExportBlock-1a2b3c4d-5e6f", `Tea ${h("a")}.md`), "# Tea\n\nGreen");
+    execFileSync("/usr/bin/ditto", ["-c", "-k", inner, join(outer, name)]);
+    const plan = planNotion(outer);
+    expect(plan.pages.map((p) => [p.title, p.folder]), name).toEqual([["Tea", undefined]]);
+    expect(plan.warnings).toEqual([]);
+  }
+});
+test("two attached files that only look like one database stay apart", () => {
+  const dir = mkdtempSync(join(tmpdir(), "notion-test-"));
+  writeFileSync(join(dir, `Page ${h("a")}.md`), "# Page\n\n[one](q.csv) [all](q_all.csv)");
+  writeFileSync(join(dir, "q.csv"), "one"); writeFileSync(join(dir, "q_all.csv"), "all");
+  expect(planNotion(dir).files.map((f) => [f.path, readFileSync(f.source, "utf8")]).sort()).toEqual([["q.csv", "one"], ["q_all.csv", "all"]]);
 });

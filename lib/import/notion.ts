@@ -9,7 +9,7 @@ const clean = (name: string) => name.replace(HASH, "").trim();
 /** The Luma folder for an exported directory. */
 const folderOf = (dir: string) => {
   const parts = dir.split("/").map(clean).filter((part) => part && part !== ".");
-  while (parts.length && /^(Export-[0-9a-f-]{8,}.*|Part-\d+|Private & Shared)$/.test(parts[0])) parts.shift(); // wrappers Notion adds
+  while (parts.length && /^(Export(Block)?-[0-9a-f-]{8,}.*|Part-\d+|Private & Shared)$/.test(parts[0])) parts.shift(); // wrappers Notion adds
   return parts.join("/").slice(0, 300) || undefined;
 };
 export type NotionPage = { path: string; key: string; title: string; body: string; folder?: string; tags: string[] };
@@ -68,7 +68,7 @@ export function planNotion(source: string) {
       if (entry.name === ".DS_Store" || entry.name.startsWith("._") || entry.name === "__MACOSX") continue; // added by macOS
       if (entry.isDirectory()) walk(root, path);
       // Only at the top: a zip deeper down is something attached to a page.
-      else if (type === ".zip" && !folderOf(relative(root, dir)) && /^([0-9a-f-]{8,}_)?(Export-[0-9a-f-]{8,}|Part-\d+)/.test(entry.name)) { const to = unzip(path); temporary.push(to); walk(to); }
+      else if (type === ".zip" && !folderOf(relative(root, dir)) && /^([0-9a-f-]{8,}_)?(Export(Block)?-[0-9a-f-]{8,}|Part-\d+)/.test(entry.name)) { const to = unzip(path); temporary.push(to); walk(to); }
       else if (entry.isFile()) found.push({ path: relative(root, path), source: path });
     }
   };
@@ -90,8 +90,10 @@ export function planNotion(source: string) {
       if (page.body.length > 500_000) warnings.push(`"${page.title}" is too long for one note and was skipped`); else pages.push(page);
     } else {
       // Notion writes a database twice: as shown in its view, and with "_all" for every row. Links point at the first; keep the second.
-      if (/_all\.csv$/i.test(path) && everything.has(path.replace(/_all\.csv$/i, ".csv"))) continue;
-      const file = everything.get(path.replace(/\.csv$/i, "_all.csv")) ?? source;
+      // Attached files may have such names too, so this needs a page id in the name, or a folder of rows.
+      const shown = path.replace(/_all\.csv$/i, ".csv"), twice = HASH.test(basename(shown, extname(shown))) || rowsKept.has(shown);
+      if (twice && shown !== path && everything.has(shown)) continue;
+      const file = (twice && everything.get(path.replace(/\.csv$/i, "_all.csv"))) || source;
       if (statSync(file).size > 20_000_000) warnings.push(`"${basename(path)}" is over 20 MB and was skipped; keep the export`);
       else if (statSync(file).size) files.push({ path, source: file, type: TYPES[extname(path).toLowerCase()] ?? "application/octet-stream" });
     }

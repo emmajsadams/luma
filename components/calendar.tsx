@@ -189,7 +189,7 @@ function EventDialog({ draft, onClose }: { draft: Draft; onClose: () => void }) 
   const type = form.allDay ? "date" : "datetime-local";
   return <Dialog title={old ? "Edit event" : "New event"} onClose={close}>
     <form className="form" onSubmit={save}>
-      <label className="wide">Event<input autoFocus value={form.title} maxLength={500} required onChange={(e) => set({ title: e.target.value })} /></label>
+      <label className="wide">Event<input data-focus value={form.title} maxLength={500} required onChange={(e) => set({ title: e.target.value })} /></label>
       <label className="wide switch"><input type="checkbox" checked={form.allDay} onChange={(e) => setAllDay(e.target.checked)} />All day</label>
       <label>Starts<input type={type} required value={form.start} onChange={(e) => setStart(e.target.value)} /></label>
       <label>Ends<input type={type} required value={form.end} min={form.start} onChange={(e) => e.target.value && set({ end: e.target.value })} /></label>

@@ -38,6 +38,7 @@ async function fits(page: import("@playwright/test").Page) {
   expect((await new AxeBuilder({ page }).disableRules(["scrollable-region-focusable"]).analyze()).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
 }
 
+const wide = async (page: import("@playwright/test").Page) => { const places = page.locator(".places"); if ((await places.getAttribute("open")) === null) await places.locator("summary").click(); };
 test("tasks: quick add, edit, complete, undo", async ({ page, device }) => {
   await page.goto("/tasks");
   await page.getByLabel("Add a task").fill("Pay rent tomorrow 9am #Home !1");
@@ -110,7 +111,6 @@ test.describe("organizing notes", () => {
   // Filing a note elsewhere while it is open can make its next save start from an older version, which sorts itself out.
   test.use({ expectedError: /status of 409/ });
   type Note = { title: string; body: string; folder: string | null; tags: string[] };
-  const wide = async (page: import("@playwright/test").Page) => { const places = page.locator(".places"); if ((await places.getAttribute("open")) === null) await places.locator("summary").click(); };
   test("folders, tags, pins and trash", async ({ page, device }) => {
     await device.call("createNote", { title: "Tide times", body: "", folder: "Travel/Coast" });
     const { id } = await device.call<{ id: string }>("createNote", { title: "Paint", body: "Sage", folder: "Home" });
@@ -222,6 +222,55 @@ test("a finished upload disturbs neither a selection nor typing", async ({ page,
   await page.getByRole("option", { name: "Other `x*" }).click();
   await expect(text).toHaveValue(/\[Three\]\(\/notes\?id=\w+\)$/);
   await expect(page.locator(".save-state")).toHaveText("Saved");
+});
+
+test("a link goes where it was asked for, even if an upload lands first", async ({ page, device }) => {
+  const { id } = await device.call<{ id: string }>("createNote", { title: "T", body: "One\nTwo\nThree" });
+  await device.call("createNote", { title: "Other", body: "" });
+  let finish = () => {};
+  await page.route("/api/files", async (route) => { await new Promise<void>((done) => { finish = done; }); await route.continue(); });
+  await page.goto(`/notes?id=${id}&write=1`);
+  const text = page.getByLabel("Note text"), select = (word: string, end = false) => text.evaluate((el: HTMLTextAreaElement, [word, end]) => { const at = el.value.indexOf(word as string); el.focus(); el.setSelectionRange(end ? at + (word as string).length : at, at + (word as string).length); }, [word, end] as const);
+  const attach = async () => { const sent = page.waitForRequest("**/api/files"); await page.getByLabel("Add a picture or file").setInputFiles({ name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("a") }); await sent; };
+  await select("One", true); await attach();
+  await select("Two"); await page.getByRole("button", { name: "Link to a note" }).click();
+  finish(); await expect(text).toHaveValue(/a\.txt/);
+  await page.getByRole("option", { name: "Other" }).click();
+  await expect(text).toHaveValue(/^One\[a\.txt\]\(\/files\/\w+\)\n\n\[Two\]\(\/notes\?id=\w+\)\nThree$/);
+  await select("One", true); await attach();
+  await select("Three", true); await page.keyboard.type(" [[");
+  await expect(page.getByLabel("Find a note to link to")).toBeFocused();
+  await page.keyboard.press("Escape"); await expect(text).toBeFocused();
+  await page.keyboard.press("Backspace"); await page.keyboard.press("Backspace"); await page.keyboard.type("[[");
+  await expect(page.getByLabel("Find a note to link to")).toBeFocused();
+  finish(); await expect(text).toHaveValue(/a\.txt[^]*a\.txt/);
+  await page.getByRole("option", { name: "Other" }).click();
+  await expect(text).toHaveValue(/\nThree \[Other\]\(\/notes\?id=\w+\)$/);
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+});
+test.describe("a folder move that stops halfway", () => {
+  test.use({ expectedError: /status of 502/ });
+  test("goes on to the same place", async ({ page, device }) => {
+    await device.call("createNote", { title: "Kept", body: "", folder: "Old" });
+    let step = 0;
+    await page.route("**/api/luma", async (route) => {
+      if (!route.request().postData()?.includes("moveFolder")) return route.fallback();
+      if (++step === 1) return route.fulfill({ contentType: "application/json", body: JSON.stringify({ value: { moved: 200, more: true, after: 1 } }) });
+      if (step === 2) return route.fulfill({ status: 502, contentType: "application/json", body: '{"error":"Down"}' });
+      return route.fallback();
+    });
+    await page.goto("/notes");
+    await wide(page);
+    await page.getByRole("navigation", { name: "Folders" }).getByRole("button", { name: "Old 1" }).click();
+    await page.getByRole("button", { name: "Rename or move" }).click();
+    await page.getByLabel("Folder", { exact: true }).fill("New");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("Some notes are already in “New”")).toBeVisible();
+    await expect(page.getByLabel("Folder", { exact: true })).not.toBeEditable();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect.poll(async () => (await device.call<{ notes: { title: string; folder: string }[] }>("snapshot")).notes.find((n) => n.title === "Kept")?.folder).toBe("New");
+  });
 });
 
 test.describe("offline", () => {

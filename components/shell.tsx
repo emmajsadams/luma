@@ -57,7 +57,7 @@ function Finder({ onClose }: { onClose: () => void }) {
   const at = Math.min(picked, Math.max(0, results.length - 1));
   const run = (i: number) => { const r = results[i]; if (r) { onClose(); r.run(); } };
   return <Dialog title="Find" onClose={onClose}>
-    <input className="finder" autoFocus role="combobox" aria-expanded aria-controls="found" aria-activedescendant={results[at] && `found-${at}`} aria-label="Find a task, note or page" placeholder="Find a task, note or page" value={text} onChange={(e) => { setText(e.target.value); setPicked(0); }}
+    <input className="finder" data-focus role="combobox" aria-expanded aria-controls="found" aria-activedescendant={results[at] && `found-${at}`} aria-label="Find a task, note or page" placeholder="Find a task, note or page" value={text} onChange={(e) => { setText(e.target.value); setPicked(0); }}
       onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); setPicked(Math.min(at + 1, results.length - 1)); } if (e.key === "ArrowUp") { e.preventDefault(); setPicked(Math.max(at - 1, 0)); } if (e.key === "Enter") { e.preventDefault(); run(at); } }} />
     <ul id="found" role="listbox" aria-label="Results" className="found">{results.map((r, i) => <li key={r.key} id={`found-${i}`} role="option" aria-selected={i === at} onMouseMove={() => setPicked(i)} onClick={() => run(i)}><r.Icon size={17} aria-hidden /><span>{r.title}</span><small>{r.kind}</small></li>)}</ul>
     {!results.length && <p className="quiet">Nothing found</p>}

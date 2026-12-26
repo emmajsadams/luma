@@ -43,6 +43,7 @@ if (source === "todoist") {
 } else if (source === "notion" && args[0] && !args[0].startsWith("--")) {
   const plan = planNotion(args[0]);
   try {
+    if (!plan.pages.length) { list(plan.warnings); throw new Error("No Notion pages were found here. Use the zip file from Notion's Markdown & CSV export, or the folder it unpacks to."); }
     console.log(`${plan.pages.length} Notion pages, ${plan.files.length} images and files`);
     tally(plan.pages.map((p) => p.folder?.split("/")[0])); list(plan.warnings);
     if (apply) {

@@ -92,7 +92,9 @@ function NoteEditor({ id, onClose }: { id: string; onClose: () => void }) {
   const [asking, setAsking] = useState<"organize" | "link" | null>(null);
   const [adding, setAdding] = useState(0);
   const area = useRef<HTMLTextAreaElement>(null);
-  const places = useRef(new Set<{ at: number }>()); // where files still uploading will go
+  const places = useRef(new Set<{ at: number }>()); // where files still uploading, and a link being picked, will go
+  const linking = useRef<{ at: number; chosen: string }>(null);
+  const composing = useRef(false); // halfway through a word in Japanese, Chinese and others
   const [status, setStatus] = useState<Status>("saved");
   const [theirs, setTheirs] = useState<Note | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -188,13 +190,18 @@ function NoteEditor({ id, onClose }: { id: string; onClose: () => void }) {
     flushSync(() => type({ body: now.slice(0, at) + text + now.slice(at) }));
     if (el && (active === el || !active?.matches("input:not([type=file]), textarea"))) el.setSelectionRange(moved(from, true), moved(to, from === to));
   };
-  /** Links the selected words, or puts the note's title where the cursor is. */
+  /** Remembers what to link, because the text can change while the note is being picked. */
+  const askLink = () => {
+    const now = state.current.body, start = area.current?.selectionStart ?? now.length, picked = now.slice(start, area.current?.selectionEnd ?? start), chosen = picked.trim();
+    linking.current = chosen ? { at: start + picked.indexOf(chosen), chosen } : now.slice(0, start).endsWith("[[") ? { at: start - 2, chosen: "[[" } : { at: start, chosen: "" };
+    places.current.add(linking.current); setAsking("link");
+  };
+  const stopAsking = () => { if (linking.current) places.current.delete(linking.current); linking.current = null; setAsking(null); };
+  /** Links the selected words, or puts the note's title where the cursor was. */
   const linkTo = (note: NoteSummary) => {
-    const el = area.current, now = state.current.body;
-    let from = el?.selectionStart ?? now.length, to = el?.selectionEnd ?? now.length;
-    const chosen = now.slice(from, to);
-    if (chosen.trim()) { from += chosen.length - chosen.trimStart().length; to -= chosen.length - chosen.trimEnd().length; } else { to = from; if (now.slice(0, from).endsWith("[[")) from -= 2; }
-    const link = `[${chosen.trim() ? chosen.trim().replace(/[\\[\]]/g, "\\$&").replace(/\s*\n\s*/g, " ") : words(note.title)}](/notes?id=${note.id})`;
+    const now = state.current.body, { at: from, chosen } = linking.current!, found = now.startsWith(chosen, from); // it may have been changed on another device
+    const to = from + (found ? chosen.length : 0);
+    const link = `[${found && chosen && chosen !== "[[" ? chosen.replace(/[\\[\]]/g, "\\$&").replace(/\s*\n\s*/g, " ") : words(note.title)}](/notes?id=${note.id})`;
     type({ body: now.slice(0, from) + link + now.slice(to) });
     requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(from + link.length, from + link.length); });
   };
@@ -207,6 +214,7 @@ function NoteEditor({ id, onClose }: { id: string; onClose: () => void }) {
         const answer = await fetch("/api/files", { method: "POST", headers: { "content-type": file.type || "application/octet-stream", "x-file-name": encodeURIComponent(file.name) }, body: file });
         const { value, error } = (await answer.json().catch(() => ({}))) as { value?: { id: string; name: string; type: string }; error?: string };
         if (!value) throw new Error(error ?? "This file could not be added.");
+        while (composing.current && !state.current.left) await new Promise((done) => setTimeout(done, 100)); // or the word would be typed twice
         if (state.current.left || state.current.blocked) throw new Error(`${file.name} was not added, because the note was closed or changed first.`);
         place(`${value.type.startsWith("image/") ? "!" : ""}[${words(value.name)}](/files/${value.id})\n`, spot.at);
       } catch (error) { toast(error instanceof TypeError ? "Can’t reach Luma, so the file was not added." : (error as Error).message, { bad: true }); }
@@ -224,7 +232,7 @@ function NoteEditor({ id, onClose }: { id: string; onClose: () => void }) {
     <header>
       <button className="icon back" aria-label="Back to notes" onClick={onClose}><ArrowLeft size={19} /></button>
       <span className={`save-state ${status}`} role="status">{{ saved: "Saved", typing: "Editing", saving: "Saving…", failed: "Not saved yet" }[status]}{adding > 0 && " · Adding file…"}</span>
-      {writing && <><button className="icon" aria-label="Link to a note" onClick={() => setAsking("link")}><Link2 size={17} /></button>
+      {writing && <><button className="icon" aria-label="Link to a note" onClick={askLink}><Link2 size={17} /></button>
         <label className="icon attach" title="Add a picture or file"><Paperclip size={17} aria-hidden /><input type="file" multiple aria-label="Add a picture or file" disabled={moving} onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ""; }} /></label></>}
       <button onClick={() => setWriting(!writing)}>{writing ? <Eye size={16} /> : <PenLine size={16} />}{writing ? "Read" : "Edit"}</button>
       {card && <PinButton note={card} />}
@@ -238,7 +246,7 @@ function NoteEditor({ id, onClose }: { id: string; onClose: () => void }) {
       <button className="primary" disabled={moving} onClick={() => void saveAsNew()}>Save as a new note</button></div>}
     {!writing ? <h1 className="note-title">{title}</h1> : <><h1 className="unseen">{title}</h1><input className="note-title" aria-label="Note title" readOnly={moving} value={title} maxLength={500} autoFocus={isNew} onFocus={(e) => { if (isNew && title === "Untitled") e.target.select(); }} onChange={(e) => type({ title: e.target.value })} /></>}
     {writing ? <textarea ref={area} aria-label="Note text" readOnly={moving} value={body} placeholder="Write in Markdown. Type [[ to link a note, or paste a picture." onPaste={(e) => drop(e, e.clipboardData)} onDragOver={(e) => e.preventDefault()} onDrop={(e) => drop(e, e.dataTransfer)}
-        onChange={(e) => { type({ body: e.target.value }); if ((e.nativeEvent as InputEvent).data === "[" && e.target.value.slice(0, e.target.selectionStart).endsWith("[[")) setAsking("link"); }} />
+        onChange={(e) => { type({ body: e.target.value }); if ((e.nativeEvent as InputEvent).data === "[" && e.target.value.slice(0, e.target.selectionStart).endsWith("[[")) askLink(); }} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} />
       : <div className="prose">{body.trim() ? <Markdown remarkPlugins={[remarkGfm]} components={{
           a: ({ href, children }) => (href?.startsWith("/notes?id=") ? <Link href={href}>{children}</Link> : <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>),
           li: ({ node, children, className }) => <li className={className} onClick={(e) => { if (e.target instanceof HTMLInputElement && e.target.closest("li") === e.currentTarget && node?.position?.start.offset !== undefined) tick(node.position.start.offset); }}>{children}</li>,
@@ -251,10 +259,7 @@ function NoteEditor({ id, onClose }: { id: string; onClose: () => void }) {
       {linkedFrom.length > 0 && <div><h2>Linked from</h2><ul>{linkedFrom.map((n) => <li key={n.id}><Link href={`/notes?id=${n.id}`}>{n.title}</Link></li>)}</ul></div>}
     </footer>}
     {asking === "organize" && card && <OrganizeDialog note={card} folders={foldersOf(data?.notes ?? [])} onClose={() => setAsking(null)} />}
-    {asking === "link" && <LinkDialog notes={(data?.notes ?? []).filter((n) => n.id !== id)} onClose={() => setAsking(null)} onPick={(n) => {
-      setAsking(null);
-      linkTo(n);
-    }} />}
+    {asking === "link" && <LinkDialog notes={(data?.notes ?? []).filter((n) => n.id !== id)} onClose={stopAsking} onPick={(n) => { linkTo(n); stopAsking(); }} />}
   </article>;
 }
 

@@ -32,17 +32,17 @@ export function FolderTree({ notes, folder, onPick }: { notes: NoteSummary[]; fo
 export function FolderDialog({ folder, onClose, onMoved }: { folder: string; onClose: () => void; onMoved: (to: string | null) => void }) {
   const { call, attempt } = useLuma();
   const [name, setName] = useState(folder), [busy, setBusy] = useState(false);
-  const step = useRef<{ to: string | null; after?: number }>({ to: null }); // so trying again after a failure goes on from there
+  const [partly, setPartly] = useState(false); // stopped halfway, so the rest must go to the same place
+  const after = useRef<number>(undefined); // trying again goes on from there
   async function move(event: FormEvent) {
     event.preventDefault(); setBusy(true);
     const to = name.split("/").map((p) => p.trim()).filter(Boolean).join("/") || null;
     // Big folders move in several steps.
-    if (step.current.to !== to) step.current = { to };
-    if (await attempt(async () => { for (let more = true; more;) { const r = await call<{ more: boolean; after?: number }>("moveFolder", { from: folder, to, after: step.current.after }); more = r.more; step.current.after = r.after; } })) { onMoved(to); onClose(); } else setBusy(false);
+    if (await attempt(async () => { for (let more = true; more;) { const r = await call<{ more: boolean; after?: number }>("moveFolder", { from: folder, to, after: after.current }); more = r.more; if (more) after.current = r.after; } })) { onMoved(to); onClose(); } else { setPartly(after.current !== undefined); setBusy(false); }
   }
   return <Dialog title="Rename or move folder" onClose={onClose}><form className="form" onSubmit={(e) => void move(e)}>
-    <label>Folder<input autoFocus value={name} maxLength={300} onChange={(e) => setName(e.target.value)} /></label>
-    <p className="hint">Use / to put it inside another folder, such as Home/Garden. Leave it empty to take its notes out of the folder. Using the name of an existing folder combines the two.</p>
+    <label>Folder<input data-focus value={name} maxLength={300} readOnly={busy || partly} onChange={(e) => setName(e.target.value)} /></label>
+    {partly ? <p className="hint" role="alert">Some notes are already in “{name.trim() || "no folder"}”. Save again to move the rest.</p> : <p className="hint">Use / to put it inside another folder, such as Home/Garden. Leave it empty to take its notes out of the folder. Using the name of an existing folder combines the two.</p>}
     <footer><span className="grow" /><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy}>{busy ? "Moving…" : "Save"}</button></footer>
   </form></Dialog>;
 }
@@ -56,7 +56,7 @@ export function OrganizeDialog({ note, folders, onClose }: { note: NoteSummary; 
     if (!Object.keys(change).length || (await attempt(() => call("updateNote", { id: note.id, ...change })))) onClose();
   }
   return <Dialog title="Folder and tags" onClose={onClose}><form className="form" onSubmit={(e) => void save(e)}>
-    <label>Folder<input autoFocus list="note-folders" value={folder} maxLength={300} placeholder="Such as Home/Garden" onChange={(e) => setFolder(e.target.value)} /></label>
+    <label>Folder<input data-focus list="note-folders" value={folder} maxLength={300} placeholder="Such as Home/Garden" onChange={(e) => setFolder(e.target.value)} /></label>
     <datalist id="note-folders">{folders.map((f) => <option key={f} value={f} />)}</datalist>
     <label>Tags<input value={tags} placeholder="Separated by commas" onChange={(e) => setTags(e.target.value)} /></label>
     <footer><span className="grow" /><button type="button" onClick={onClose}>Cancel</button><button className="primary">Save</button></footer>
@@ -68,7 +68,7 @@ export function LinkDialog({ notes, onPick, onClose }: { notes: NoteSummary[]; o
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   const results = notes.filter((n) => words.every((w) => `${n.title} ${n.folder ?? ""}`.toLowerCase().includes(w))).slice(0, 12), at = Math.min(picked, Math.max(0, results.length - 1));
   return <Dialog title="Link to a note" onClose={onClose}>
-    <input className="finder" autoFocus role="combobox" aria-expanded aria-controls="linkable" aria-activedescendant={results[at] && `link-${at}`} aria-label="Find a note to link to" placeholder="Find a note" value={text} onChange={(e) => { setText(e.target.value); setPicked(0); }}
+    <input className="finder" data-focus role="combobox" aria-expanded aria-controls="linkable" aria-activedescendant={results[at] && `link-${at}`} aria-label="Find a note to link to" placeholder="Find a note" value={text} onChange={(e) => { setText(e.target.value); setPicked(0); }}
       onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); setPicked(Math.min(at + 1, results.length - 1)); } if (e.key === "ArrowUp") { e.preventDefault(); setPicked(Math.max(at - 1, 0)); } if (e.key === "Enter") { e.preventDefault(); if (results[at]) onPick(results[at]); } }} />
     <ul id="linkable" role="listbox" aria-label="Notes" className="found">{results.map((n, i) => <li key={n.id} id={`link-${i}`} role="option" aria-selected={i === at} onMouseMove={() => setPicked(i)} onClick={() => onPick(n)}><NotebookPen size={17} aria-hidden /><span>{n.title}</span><small>{n.folder}</small></li>)}</ul>
     {!results.length && <p className="quiet">No notes match</p>}
